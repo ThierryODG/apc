@@ -12,6 +12,7 @@ class Inquiry extends Model
     protected $fillable = [
         'fiscal_year_id',
         'customer_id',
+        'product_id',
         'user_id',
         'quote_number',
         'title',
@@ -40,6 +41,11 @@ class Inquiry extends Model
         return $this->belongsTo(Customer::class);
     }
 
+    public function product()
+    {
+        return $this->belongsTo(Product::class);
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);
@@ -50,4 +56,3 @@ class Inquiry extends Model
         return $this->belongsTo(Order::class, 'converted_order_id');
     }
 }
-

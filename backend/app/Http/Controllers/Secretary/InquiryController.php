@@ -4,9 +4,8 @@ namespace App\Http\Controllers\Secretary;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Secretary\StoreInquiryRequest;
-use App\Models\FiscalYear;
 use App\Models\Inquiry;
-use App\Models\Order;
+use App\Models\Product;
 use App\Services\Secretary\PosOrderService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -43,12 +42,19 @@ class InquiryController extends Controller
         $data['quote_number'] = $quoteNumber;
         $data['status'] = 'pending';
 
+        if (! empty($data['product_id'])) {
+            $product = Product::findOrFail($data['product_id']);
+            $data['title'] = $product->name;
+            $data['estimated_amount'] = $product->unit_price;
+            $data['description'] = $data['description'] ?? $product->description;
+        }
+
         $inquiry = Inquiry::create($data);
 
         return response()->json([
             'success' => true,
             'message' => "Devis {$inquiry->quote_number} créé avec succès.",
-            'inquiry' => $inquiry->load('customer'),
+            'inquiry' => $inquiry->load(['customer', 'product']),
         ], 201);
     }
 
@@ -60,7 +66,7 @@ class InquiryController extends Controller
         if ($inquiry->status === 'converted' && $inquiry->converted_order_id) {
             return response()->json([
                 'success' => false,
-                'message' => "Ce devis a déjà été converti en commande.",
+                'message' => 'Ce devis a déjà été converti en commande.',
                 'order_id' => $inquiry->converted_order_id,
             ], 422);
         }
@@ -72,10 +78,11 @@ class InquiryController extends Controller
             'items' => [
                 [
                     'designation' => $inquiry->title,
+                    'product_id' => $inquiry->product_id,
                     'unit' => 'forfait',
                     'quantity' => 1,
                     'unit_price' => (float) $inquiry->estimated_amount,
-                    'tax_rate' => 0,
+                    'tax_rate' => (float) ($inquiry->product?->tax_rate ?? 0),
                     'discount_amount' => 0,
                     'notes' => $inquiry->description,
                 ],
@@ -96,4 +103,3 @@ class InquiryController extends Controller
         ]);
     }
 }
-

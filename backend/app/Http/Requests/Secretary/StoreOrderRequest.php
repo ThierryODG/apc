@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Secretary;
 
+use App\Services\PaymentMethodSettingsService;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreOrderRequest extends FormRequest
 {
@@ -17,6 +19,7 @@ class StoreOrderRequest extends FormRequest
             'customer_id' => ['nullable', 'exists:customers,id'],
             'order_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string'],
+            'discount_amount' => ['nullable', 'numeric', 'min:0'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['nullable', 'exists:products,id'],
             'items.*.designation' => ['required', 'string', 'max:200'],
@@ -32,11 +35,14 @@ class StoreOrderRequest extends FormRequest
 
             // Règlement immédiat au guichet (optionnel comme dans Aronium)
             'payment' => ['nullable', 'array'],
-            'payment.method' => ['required_with:payment', 'string', 'in:cash,mobile_money,bank_transfer,check,credit'],
+            'payment.method' => [
+                'required_with:payment',
+                'string',
+                Rule::in(app(PaymentMethodSettingsService::class)->enabledMethods()),
+            ],
             'payment.amount' => ['required_with:payment', 'numeric', 'min:0'],
             'payment.amount_received' => ['nullable', 'numeric', 'min:0'],
             'payment.reference_note' => ['nullable', 'string', 'max:100'],
         ];
     }
 }
-

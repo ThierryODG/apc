@@ -17,10 +17,10 @@ class StoreUserRequest extends FormRequest
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'string', 'email', 'max:150', 'unique:users,email'],
             'password' => ['required', 'string', 'min:6'],
-            'role' => ['required', 'string', 'in:admin,secretary,accounting'],
+            'role' => ['required', 'string', 'exists:roles,slug'],
             'phone' => ['nullable', 'string', 'max:50'],
+            'service_end_time' => ['sometimes', 'date_format:H:i'],
             'is_active' => ['boolean'],
         ];
     }
 }
-

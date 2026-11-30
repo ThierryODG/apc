@@ -73,6 +73,7 @@ class ReceiptPrintService
                 'tax' => (float) $order->tax_amount,
                 'total_amount' => (float) $order->total_amount,
                 'paid_amount' => (float) $order->paid_amount,
+                'refunded_amount' => (float) $order->refunded_amount,
                 'due_amount' => (float) $order->due_amount,
                 'currency' => $company->currency,
             ],
@@ -84,4 +85,3 @@ class ReceiptPrintService
         ];
     }
 }
-

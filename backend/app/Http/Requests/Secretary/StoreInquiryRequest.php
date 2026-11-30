@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Secretary;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreInquiryRequest extends FormRequest
 {
@@ -15,11 +16,11 @@ class StoreInquiryRequest extends FormRequest
     {
         return [
             'customer_id' => ['required', 'exists:customers,id'],
-            'title' => ['required', 'string', 'max:150'],
+            'product_id' => ['nullable', Rule::exists('products', 'id')->where('is_active', true)],
+            'title' => ['required_without:product_id', 'string', 'max:150'],
             'description' => ['nullable', 'string'],
-            'estimated_amount' => ['required', 'numeric', 'min:0'],
+            'estimated_amount' => ['required_without:product_id', 'numeric', 'min:0'],
             'valid_until' => ['nullable', 'date', 'after_or_equal:today'],
         ];
     }
 }
-

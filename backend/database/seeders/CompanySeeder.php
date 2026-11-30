@@ -25,8 +25,8 @@ class CompanySeeder extends Seeder
                 'logo_path' => null,
                 'receipt_header' => 'IMPRIMERIE - SÉRIGRAPHIE - GADGETS & COMMUNICATION VISUELLE',
                 'receipt_footer' => 'Merci de votre confiance ! Les travaux imprimés vérifiés et livrés ne sont ni repris ni échangés.',
+                'payment_methods' => Company::defaultPaymentMethods(),
             ]
         );
     }
 }
-

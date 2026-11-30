@@ -17,11 +17,8 @@ class CashFlowController extends Controller
 
         $query = CashFlow::where('fiscal_year_id', $fiscalYear->id)
             ->with('user:id,name')
-            ->orderByDesc('flow_date');
-
-        if ($type = $request->input('flow_type')) {
-            $query->where('flow_type', $type);
-        }
+            ->orderByDesc('flow_date')
+            ->orderByDesc('id');
 
         if ($method = $request->input('payment_method')) {
             $query->where('payment_method', $method);
@@ -35,11 +32,22 @@ class CashFlowController extends Controller
             $query->whereDate('flow_date', '<=', $dateTo);
         }
 
-        $flows = $query->paginate($request->input('per_page', 25));
+        $summaryQuery = clone $query;
+        if ($type = $request->input('flow_type')) {
+            $query->where('flow_type', $type);
+        }
+
+        $summary = [
+            'total_in' => (clone $summaryQuery)->where('flow_type', 'in')->sum('amount'),
+            'total_out' => (clone $summaryQuery)->where('flow_type', 'out')->sum('amount'),
+        ];
+        $summary['net'] = $summary['total_in'] - $summary['total_out'];
+        $flows = $query->paginate(min(max((int) $request->input('per_page', 25), 1), 100));
 
         return response()->json([
             'success' => true,
             'cash_flows' => $flows,
+            'summary' => $summary,
         ]);
     }
 

@@ -25,6 +25,8 @@ class Product extends Model
         'width_label',
         'default_length',
         'default_width',
+        'track_stock',
+        'stock_quantity',
     ];
 
     protected function casts(): array
@@ -38,6 +40,8 @@ class Product extends Model
             'width_field' => 'boolean',
             'default_length' => 'decimal:2',
             'default_width' => 'decimal:2',
+            'track_stock' => 'boolean',
+            'stock_quantity' => 'decimal:2',
         ];
     }
 
@@ -50,5 +54,9 @@ class Product extends Model
     {
         return $this->hasMany(OrderItem::class);
     }
-}
 
+    public function inquiries()
+    {
+        return $this->hasMany(Inquiry::class);
+    }
+}

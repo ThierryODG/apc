@@ -9,6 +9,15 @@ class Company extends Model
 {
     use HasFactory;
 
+    private const DEFAULT_PAYMENT_METHODS = [
+        'cash' => false,
+        'mobile_money' => true,
+        'card' => true,
+        'bank_transfer' => true,
+        'check' => true,
+        'credit' => true,
+    ];
+
     protected $fillable = [
         'name',
         'legal_form',
@@ -23,7 +32,20 @@ class Company extends Model
         'logo_path',
         'receipt_header',
         'receipt_footer',
+        'payment_methods',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'payment_methods' => 'array',
+        ];
+    }
+
+    public static function defaultPaymentMethods(): array
+    {
+        return self::DEFAULT_PAYMENT_METHODS;
+    }
 
     /**
      * Singleton helper pour obtenir les informations de l'entreprise.
@@ -40,7 +62,7 @@ class Company extends Model
             'city' => 'Abidjan',
             'currency' => 'FCFA',
             'receipt_footer' => 'Merci de votre confiance ! Les impressions vérifiées ne sont ni reprises ni échangées.',
+            'payment_methods' => self::DEFAULT_PAYMENT_METHODS,
         ]);
     }
 }
-

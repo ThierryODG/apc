@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -13,6 +14,12 @@ use Illuminate\Support\Facades\Route;
 */
 
 // Module Authentification & Profil commun
+Route::get('/health', function () {
+    DB::select('select 1');
+
+    return response()->json(['status' => 'ready']);
+});
+
 Route::prefix('auth')->group(base_path('routes/auth.php'));
 
 // Module Administration & Direction
@@ -24,3 +31,5 @@ Route::prefix('secretary')->group(base_path('routes/secretary.php'));
 // Module Comptabilité & Trésorerie
 Route::prefix('accounting')->group(base_path('routes/accounting.php'));
 
+// Module de traitement des commandes en atelier
+Route::prefix('production')->group(base_path('routes/production.php'));

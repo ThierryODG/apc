@@ -13,6 +13,7 @@ class ProfileController extends Controller
     public function me(Request $request): JsonResponse
     {
         $user = $request->user();
+        $user->loadMissing('customRole');
         $activeYear = FiscalYear::active();
         $company = Company::current();
 
@@ -23,6 +24,8 @@ class ProfileController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role,
+                'role_name' => $user->role_name,
+                'permissions' => $user->customRole?->permissions ?? [],
                 'phone' => $user->phone,
             ],
             'active_fiscal_year' => $activeYear,
@@ -30,4 +33,3 @@ class ProfileController extends Controller
         ]);
     }
 }
-
