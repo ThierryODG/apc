@@ -41,18 +41,13 @@ class _AppSidebarState extends State<AppSidebar> {
           ),
           NavItem(
             icon: Icons.receipt_long_rounded,
-            label: 'Commandes',
+            label: 'Documents',
             route: 'secretary.orders',
           ),
           NavItem(
             icon: Icons.people_alt_rounded,
             label: 'Clients',
             route: 'secretary.customers',
-          ),
-          NavItem(
-            icon: Icons.request_quote_rounded,
-            label: 'Devis / Demandes',
-            route: 'secretary.inquiries',
           ),
         ];
       case 'accounting':
@@ -91,29 +86,39 @@ class _AppSidebarState extends State<AppSidebar> {
             route: 'admin.dashboard',
           ),
           NavItem(
-            icon: Icons.business_rounded,
-            label: 'Fiche Entreprise',
-            route: 'admin.company',
-          ),
-          NavItem(
-            icon: Icons.calendar_month_rounded,
-            label: 'Exercices fiscaux',
-            route: 'admin.fiscal_years',
-          ),
-          NavItem(
-            icon: Icons.manage_accounts_rounded,
-            label: 'Utilisateurs & Droits',
-            route: 'admin.users',
-          ),
-          NavItem(
-            icon: Icons.settings_rounded,
-            label: 'Paramètres',
-            route: 'admin.settings',
+            icon: Icons.receipt_long_rounded,
+            label: 'Documents',
+            route: 'admin.documents',
           ),
           NavItem(
             icon: Icons.inventory_2_outlined,
-            label: 'Catalogue',
-            route: 'admin.catalog',
+            label: 'Produits',
+            route: 'admin.products',
+          ),
+          NavItem(
+            icon: Icons.layers_outlined,
+            label: 'Stock',
+            route: 'admin.stock',
+          ),
+          NavItem(
+            icon: Icons.bar_chart_outlined,
+            label: 'Rapports',
+            route: 'admin.reporting',
+          ),
+          NavItem(
+            icon: Icons.people_outline,
+            label: 'Clients',
+            route: 'admin.customers',
+          ),
+          NavItem(
+            icon: Icons.shield_outlined,
+            label: 'Utilisateurs',
+            route: 'admin.users',
+          ),
+          NavItem(
+            icon: Icons.settings_outlined,
+            label: 'Paramètres',
+            route: 'admin.settings',
           ),
         ];
       default:
@@ -128,67 +133,41 @@ class _AppSidebarState extends State<AppSidebar> {
     final items = _itemsForRole(role);
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
+      duration: const Duration(milliseconds: 180),
       curve: Curves.easeInOut,
-      width: _isCollapsed ? 74 : 224,
+      width: _isCollapsed ? 72 : 230,
       decoration: const BoxDecoration(
-        color: Color.fromARGB(255, 1, 3, 113),
+        color: AppColors.bleu,
         border: Border(right: BorderSide(color: Color(0x1AFFFFFF))),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── En-tête : Logo pur sans texte parasite + Bouton toggle ──
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+            height: 50,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: const BoxDecoration(
               border: Border(bottom: BorderSide(color: Color(0x1AFFFFFF))),
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: _isCollapsed
-                        ? Alignment.center
-                        : Alignment.centerLeft,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: Image.asset(
-                        'assets/logoneg.png',
-                        height: 40,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => const Icon(
-                          Icons.print_rounded,
-                          color: Colors.white,
-                          size: 28,
-                        ),
-                      ),
-                    ),
-                  ),
+            child: Align(
+              alignment: _isCollapsed ? Alignment.center : Alignment.centerLeft,
+              child: Image.asset(
+                'assets/logoneg.png',
+                width: _isCollapsed ? 40 : 140,
+                height: 34,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Icon(
+                  Icons.print_rounded,
+                  color: Colors.white,
+                  size: 26,
                 ),
-                IconButton(
-                  icon: Icon(
-                    _isCollapsed
-                        ? Icons.chevron_right_rounded
-                        : Icons.chevron_left_rounded,
-                    color: Colors.white70,
-                    size: 20,
-                  ),
-                  tooltip: _isCollapsed
-                      ? 'Agrandir le menu'
-                      : 'Réduire le menu',
-                  onPressed: () => setState(() => _isCollapsed = !_isCollapsed),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                ),
-              ],
+              ),
             ),
           ),
 
-          // ── Liste des items de menu ──
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
               children: items
                   .map(
                     (item) => _NavTile(
@@ -202,99 +181,30 @@ class _AppSidebarState extends State<AppSidebar> {
             ),
           ),
 
-          // ── Pied de page : Profil utilisateur ──
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            height: 44,
+            alignment: _isCollapsed ? Alignment.center : Alignment.centerRight,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: const BoxDecoration(
-              color: Color.fromARGB(255, 7, 51, 5),
               border: Border(top: BorderSide(color: Color(0x1AFFFFFF))),
             ),
-            child: Row(
-              mainAxisAlignment: _isCollapsed
-                  ? MainAxisAlignment.center
-                  : MainAxisAlignment.start,
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    (auth.currentUser?.name ?? 'U')
-                        .substring(0, 1)
-                        .toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-                if (!_isCollapsed) ...[
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          auth.currentUser?.name ?? '',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          _roleLabel(role),
-                          style: const TextStyle(
-                            color: Color(0xB3FFFFFF),
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.logout_rounded,
-                      size: 17,
-                      color: Color(0xAAFFFFFF),
-                    ),
-                    tooltip: 'Déconnexion',
-                    onPressed: () => auth.logout(),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                  ),
-                ],
-              ],
+            child: IconButton(
+              tooltip: _isCollapsed ? 'Déplier le menu' : 'Replier le menu',
+              onPressed: () => setState(() => _isCollapsed = !_isCollapsed),
+              icon: Icon(
+                _isCollapsed ? Icons.chevron_right : Icons.chevron_left,
+                color: const Color(0xFFB8C9DC),
+                size: 20,
+              ),
             ),
           ),
         ],
       ),
     );
   }
-
-  String _roleLabel(String role) {
-    switch (role) {
-      case 'admin':
-        return 'Directeur Général';
-      case 'secretary':
-        return 'Secrétariat';
-      case 'accounting':
-        return 'Comptabilité';
-      default:
-        return role;
-    }
-  }
 }
 
-class _NavTile extends StatefulWidget {
+class _NavTile extends StatelessWidget {
   final NavItem item;
   final bool isCollapsed;
   final bool isSelected;
@@ -308,65 +218,53 @@ class _NavTile extends StatefulWidget {
   });
 
   @override
-  State<_NavTile> createState() => _NavTileState();
-}
-
-class _NavTileState extends State<_NavTile> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final active = widget.isSelected;
+    final active = isSelected;
     return Tooltip(
-      message: widget.isCollapsed ? widget.item.label : '',
+      message: isCollapsed ? item.label : '',
       waitDuration: const Duration(milliseconds: 300),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            margin: const EdgeInsets.only(bottom: 4),
-            padding: EdgeInsets.symmetric(
-              horizontal: widget.isCollapsed ? 0 : 12,
-              vertical: 10,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 40,
+          padding: EdgeInsets.only(left: isCollapsed ? 0 : 12, right: 6),
+          decoration: BoxDecoration(
+            color: active
+                ? AppColors.orange.withOpacity(0.15)
+                : Colors.transparent,
+            border: Border(
+              left: BorderSide(
+                color: active ? AppColors.orange : Colors.transparent,
+                width: 3,
+              ),
             ),
-            decoration: BoxDecoration(
-              color: active
-                  ? Colors.white.withOpacity(0.14)
-                  : _hovered
-                  ? Colors.white.withOpacity(0.06)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisAlignment: widget.isCollapsed
-                  ? MainAxisAlignment.center
-                  : MainAxisAlignment.start,
-              children: [
-                Icon(
-                  widget.item.icon,
-                  size: 19,
-                  color: active ? Colors.white : const Color(0xAAFFFFFF),
-                ),
-                if (!widget.isCollapsed) ...[
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      widget.item.label,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: active ? FontWeight.w800 : FontWeight.w500,
-                        color: active ? Colors.white : const Color(0xCCFFFFFF),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+          ),
+          child: Row(
+            mainAxisAlignment: isCollapsed
+                ? MainAxisAlignment.center
+                : MainAxisAlignment.start,
+            children: [
+              Icon(
+                item.icon,
+                size: 16,
+                color: active ? Colors.white : const Color(0xFFB8C9DC),
+              ),
+              if (!isCollapsed) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    item.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      color: active ? Colors.white : const Color(0xFFB8C9DC),
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ),

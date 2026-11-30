@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+
+import '../../../core/constants/api_endpoints.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
-import '../../../core/constants/api_endpoints.dart';
+import '../../shared/pagination_controls.dart';
 
 class CashFlowsScreen extends StatefulWidget {
   const CashFlowsScreen({super.key});
@@ -11,10 +13,15 @@ class CashFlowsScreen extends StatefulWidget {
 }
 
 class _CashFlowsScreenState extends State<CashFlowsScreen> {
+  static const _pageSize = 15;
   List<Map<String, dynamic>> _flows = [];
+  Map<String, dynamic> _summary = {};
   bool _loading = true;
   String? _error;
-  String _typeFilter = 'all'; // all | in | out
+  String _typeFilter = 'all';
+  int _page = 1;
+  int _lastPage = 1;
+  int _total = 0;
 
   @override
   void initState() {
@@ -22,112 +29,250 @@ class _CashFlowsScreenState extends State<CashFlowsScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+  Future<void> _load({int page = 1}) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      final res = await ApiClient().get(ApiEndpoints.accountingCashFlows);
-      final list = ApiClient.extractList(res, 'cash_flows');
+      final type = _typeFilter == 'all' ? '' : '&flow_type=$_typeFilter';
+      final response = await ApiClient().get(
+        '${ApiEndpoints.accountingCashFlows}?page=$page&per_page=$_pageSize$type',
+      );
+      final paginator = Map<String, dynamic>.from(
+        response['cash_flows'] as Map,
+      );
+      if (!mounted) return;
       setState(() {
-        _flows = list.cast<Map<String, dynamic>>();
+        _flows = ApiClient.extractList(
+          response,
+          'cash_flows',
+        ).map((flow) => Map<String, dynamic>.from(flow as Map)).toList();
+        _summary = Map<String, dynamic>.from(response['summary'] as Map? ?? {});
+        _page = int.tryParse('${paginator['current_page']}') ?? page;
+        _lastPage = int.tryParse('${paginator['last_page']}') ?? 1;
+        _total = int.tryParse('${paginator['total']}') ?? _flows.length;
         _loading = false;
       });
-    } catch (e) {
-      setState(() { _error = e.toString(); _loading = false; });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
     }
   }
 
-  List<Map<String, dynamic>> get _filtered {
-    if (_typeFilter == 'all') return _flows;
-    return _flows.where((f) => f['type'] == _typeFilter).toList();
+  String _formatAmount(dynamic value) {
+    final amount = (double.tryParse('$value') ?? 0).round();
+    return '${amount.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => ' ')} F';
   }
 
-  String _fmt(dynamic v) {
-    final n = (double.tryParse('$v') ?? 0).toInt();
-    if (n >= 1000) return '${n ~/ 1000} ${(n % 1000).toString().padLeft(3, '0')} F';
-    return '$n F';
+  String _formatDate(dynamic value) {
+    final date = DateTime.tryParse(value?.toString() ?? '');
+    if (date == null) return '—';
+    return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
-  String _shortDate(dynamic dt) {
-    if (dt == null) return '—';
-    try {
-      final d = DateTime.parse(dt.toString());
-      return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
-    } catch (_) {
-      return dt.toString().substring(0, 10);
-    }
-  }
+  String _category(String? value) => switch (value) {
+    'vente_comptoir' => 'Vente comptoir',
+    'reglement_client' => 'Règlement client',
+    'vente_remboursement' => 'Remboursement',
+    'autre_entree' => 'Autre entrée',
+    'autre_sortie' => 'Autre sortie',
+    'achat_papier' => 'Achat de papier',
+    'consommable' => 'Consommables',
+    'maintenance' => 'Maintenance',
+    'loyer' => 'Loyer',
+    'salaire' => 'Salaire',
+    _ => value?.replaceAll('_', ' ') ?? '—',
+  };
 
-  // Totaux
-  double get _totalIn => _flows.where((f) => f['type'] == 'in').fold(0, (s, f) => s + (double.tryParse('${f['amount']}') ?? 0));
-  double get _totalOut => _flows.where((f) => f['type'] == 'out').fold(0, (s, f) => s + (double.tryParse('${f['amount']}') ?? 0));
+  String _paymentMethod(String? value) => switch (value) {
+    'cash' => 'Espèces',
+    'mobile_money' => 'Mobile Money',
+    'bank_transfer' => 'Virement',
+    'check' => 'Chèque',
+    _ => value ?? '—',
+  };
+
+  void _selectFilter(String value) {
+    setState(() {
+      _typeFilter = value;
+      _page = 1;
+    });
+    _load();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // ── En-tête ──────────────────────────────────────────
-        _ScreenHeader(
-          title: 'Journal de Trésorerie',
-          icon: Icons.account_balance_wallet_rounded,
-          actionLabel: '+ Nouveau mouvement',
-          onAction: _openCreateDialog,
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(bottom: BorderSide(color: AppColors.bord)),
+          ),
           child: Row(
             children: [
-              _FilterChip(label: 'Tous', active: _typeFilter == 'all', onTap: () => setState(() => _typeFilter = 'all')),
-              _FilterChip(label: '📥 Entrées', active: _typeFilter == 'in', onTap: () => setState(() => _typeFilter = 'in')),
-              _FilterChip(label: '📤 Sorties', active: _typeFilter == 'out', onTap: () => setState(() => _typeFilter = 'out')),
+              const Icon(
+                Icons.account_balance_outlined,
+                color: AppColors.bleu,
+                size: 22,
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Journal de trésorerie',
+                      style: TextStyle(
+                        color: AppColors.bleu,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      'Suivi chronologique des encaissements et décaissements.',
+                      style: TextStyle(color: AppColors.gris, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Actualiser',
+                onPressed: _loading ? null : _load,
+                icon: const Icon(Icons.refresh),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                onPressed: _openCreateDialog,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Nouveau mouvement'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.orange,
+                  foregroundColor: Colors.white,
+                ),
+              ),
             ],
           ),
         ),
-
-        // ── Résumé entrées/sorties ────────────────────────────
         if (!_loading && _error == null)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-            color: const Color(0xFFF8FAFC),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
             child: Row(
               children: [
-                _SummaryBadge(label: 'Total entrées', value: _fmt(_totalIn), color: AppColors.vert),
-                const SizedBox(width: 16),
-                _SummaryBadge(label: 'Total sorties', value: _fmt(_totalOut), color: AppColors.rouge),
-                const SizedBox(width: 16),
-                _SummaryBadge(
-                  label: 'Solde net',
-                  value: _fmt(_totalIn - _totalOut),
-                  color: (_totalIn - _totalOut) >= 0 ? AppColors.bleu : AppColors.rouge,
+                _SummaryCard(
+                  label: 'Total des encaissements',
+                  value: _formatAmount(_summary['total_in']),
+                  icon: Icons.south_west,
+                  color: AppColors.vert,
+                ),
+                const SizedBox(width: 12),
+                _SummaryCard(
+                  label: 'Total des décaissements',
+                  value: _formatAmount(_summary['total_out']),
+                  icon: Icons.north_east,
+                  color: AppColors.rouge,
+                ),
+                const SizedBox(width: 12),
+                _SummaryCard(
+                  label: 'Solde net des mouvements',
+                  value: _formatAmount(_summary['net']),
+                  icon: Icons.account_balance_wallet_outlined,
+                  color: AppColors.bleu,
                 ),
               ],
             ),
           ),
-
-        // ── Tableau ───────────────────────────────────────────
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+          child: Row(
+            children: [
+              _FilterButton(
+                label: 'Toutes les opérations',
+                selected: _typeFilter == 'all',
+                onTap: () => _selectFilter('all'),
+              ),
+              const SizedBox(width: 8),
+              _FilterButton(
+                label: 'Encaissements',
+                selected: _typeFilter == 'in',
+                onTap: () => _selectFilter('in'),
+              ),
+              const SizedBox(width: 8),
+              _FilterButton(
+                label: 'Décaissements',
+                selected: _typeFilter == 'out',
+                onTap: () => _selectFilter('out'),
+              ),
+            ],
+          ),
+        ),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
-                  ? Center(child: Text(_error!, style: const TextStyle(color: AppColors.rouge)))
-                  : _filtered.isEmpty
-                      ? const Center(child: Text('Aucun mouvement.', style: TextStyle(color: AppColors.gris)))
-                      : Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: _DataTable(
-                            headers: const ['DATE', 'DESCRIPTION', 'TYPE', 'CATÉGORIE', 'MONTANT'],
-                            rows: _filtered.map((f) {
-                              final isIn = f['type'] == 'in';
-                              return <String>[
-                                _shortDate(f['date']),
-                                f['description'] ?? '—',
-                                isIn ? '📥 Entrée' : '📤 Sortie',
-                                f['category'] ?? '—',
-                                '${isIn ? '+' : '-'} ${_fmt(f['amount'])}',
-                              ];
-                            }).toList(),
-                            rowColors: _filtered.map((f) {
-                              return f['type'] == 'in' ? AppColors.vert : AppColors.rouge;
-                            }).toList(),
-                            highlightLastCol: true,
-                          ),
+              ? Center(
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(color: AppColors.rouge),
+                  ),
+                )
+              : _flows.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.receipt_long_outlined,
+                        size: 38,
+                        color: AppColors.gris,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _typeFilter == 'all'
+                            ? 'Aucune opération de trésorerie sur cet exercice.'
+                            : _typeFilter == 'in'
+                            ? 'Aucun encaissement sur cet exercice.'
+                            : 'Aucun décaissement sur cet exercice.',
+                        style: const TextStyle(color: AppColors.gris),
+                      ),
+                      const SizedBox(height: 5),
+                      const Text(
+                        'Les règlements, remboursements et mouvements saisis apparaîtront ici.',
+                        style: TextStyle(color: AppColors.gris, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                )
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: _MovementTable(
+                          flows: _flows,
+                          formatAmount: _formatAmount,
+                          formatDate: _formatDate,
+                          category: _category,
+                          paymentMethod: _paymentMethod,
                         ),
+                      ),
+                      PaginationControls(
+                        page: _page,
+                        lastPage: _lastPage,
+                        totalItems: _total,
+                        pageSize: _pageSize,
+                        itemCount: _flows.length,
+                        onPageChanged: (page) => _load(page: page),
+                      ),
+                    ],
+                  ),
+                ),
         ),
       ],
     );
@@ -136,29 +281,235 @@ class _CashFlowsScreenState extends State<CashFlowsScreen> {
   Future<void> _openCreateDialog() async {
     final created = await showDialog<bool>(
       context: context,
-      builder: (ctx) => const _CreateCashFlowDialog(),
+      builder: (context) => const _CreateCashFlowDialog(),
     );
-    if (created == true) _load();
+    if (created == true) _load(page: 1);
   }
 }
 
-class _SummaryBadge extends StatelessWidget {
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
   final String label;
   final String value;
+  final IconData icon;
   final Color color;
-  const _SummaryBadge({required this.label, required this.value, required this.color});
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
+  Widget build(BuildContext context) => Expanded(
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: AppColors.bord),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: color, size: 21),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(color: AppColors.gris, fontSize: 11),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _FilterButton extends StatelessWidget {
+  const _FilterButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    onPressed: onTap,
+    style: OutlinedButton.styleFrom(
+      foregroundColor: selected ? Colors.white : AppColors.texte,
+      backgroundColor: selected ? AppColors.bleu : Colors.white,
+      side: BorderSide(color: selected ? AppColors.bleu : AppColors.bord),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      visualDensity: VisualDensity.compact,
+    ),
+    child: Text(label, style: const TextStyle(fontSize: 11)),
+  );
+}
+
+class _MovementTable extends StatelessWidget {
+  const _MovementTable({
+    required this.flows,
+    required this.formatAmount,
+    required this.formatDate,
+    required this.category,
+    required this.paymentMethod,
+  });
+
+  final List<Map<String, dynamic>> flows;
+  final String Function(dynamic) formatAmount;
+  final String Function(dynamic) formatDate;
+  final String Function(String?) category;
+  final String Function(String?) paymentMethod;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      border: Border.all(color: AppColors.bord),
+    ),
+    child: Column(
       children: [
-        Container(width: 8, height: 8, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4))),
-        const SizedBox(width: 6),
-        Text('$label : ', style: const TextStyle(fontSize: 11, color: AppColors.gris)),
-        Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color)),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          color: const Color(0xFFF4F6F8),
+          child: const Row(
+            children: [
+              _TableHeader('DATE', flex: 2),
+              _TableHeader('LIBELLÉ', flex: 4),
+              _TableHeader('NATURE', flex: 2),
+              _TableHeader('ORIGINE', flex: 2),
+              _TableHeader('MODE', flex: 2),
+              _TableHeader('RESPONSABLE', flex: 2),
+              _TableHeader('MONTANT', flex: 2, alignEnd: true),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            itemCount: flows.length,
+            separatorBuilder: (_, _) =>
+                const Divider(height: 1, color: AppColors.bord),
+            itemBuilder: (context, index) {
+              final flow = flows[index];
+              final isIn = flow['flow_type'] == 'in';
+              final color = isIn ? AppColors.vert : AppColors.rouge;
+              return Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    _TableCell(formatDate(flow['flow_date']), flex: 2),
+                    _TableCell('${flow['description'] ?? '—'}', flex: 4),
+                    Expanded(
+                      flex: 2,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            isIn ? 'Encaissement' : 'Décaissement',
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    _TableCell(category(flow['category']?.toString()), flex: 2),
+                    _TableCell(
+                      paymentMethod(flow['payment_method']?.toString()),
+                      flex: 2,
+                    ),
+                    _TableCell('${flow['user']?['name'] ?? '—'}', flex: 2),
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        '${isIn ? '+' : '−'} ${formatAmount(flow['amount'])}',
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
       ],
-    );
-  }
+    ),
+  );
+}
+
+class _TableHeader extends StatelessWidget {
+  const _TableHeader(this.label, {required this.flex, this.alignEnd = false});
+
+  final String label;
+  final int flex;
+  final bool alignEnd;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    flex: flex,
+    child: Text(
+      label,
+      textAlign: alignEnd ? TextAlign.end : TextAlign.start,
+      style: const TextStyle(
+        color: AppColors.gris,
+        fontSize: 9,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
+  );
+}
+
+class _TableCell extends StatelessWidget {
+  const _TableCell(this.value, {required this.flex});
+
+  final String value;
+  final int flex;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    flex: flex,
+    child: Text(
+      value,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(color: AppColors.texte, fontSize: 10),
+    ),
+  );
 }
 
 class _CreateCashFlowDialog extends StatefulWidget {
@@ -169,239 +520,176 @@ class _CreateCashFlowDialog extends StatefulWidget {
 }
 
 class _CreateCashFlowDialogState extends State<_CreateCashFlowDialog> {
-  final _descCtrl = TextEditingController();
-  final _amountCtrl = TextEditingController();
-  final _categoryCtrl = TextEditingController();
+  final _descriptionController = TextEditingController();
+  final _amountController = TextEditingController();
   String _type = 'in';
+  String _category = 'autre_entree';
+  String _paymentMethod = 'cash';
   bool _loading = false;
   String? _error;
 
+  @override
+  void dispose() {
+    _descriptionController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
+
   Future<void> _submit() async {
-    if (_descCtrl.text.trim().isEmpty || _amountCtrl.text.trim().isEmpty) {
-      setState(() => _error = 'Description et montant sont obligatoires.');
+    final amount = double.tryParse(
+      _amountController.text.trim().replaceAll(',', '.'),
+    );
+    if (_descriptionController.text.trim().isEmpty ||
+        amount == null ||
+        amount <= 0) {
+      setState(
+        () => _error = 'Saisissez un libellé et un montant supérieur à zéro.',
+      );
       return;
     }
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       await ApiClient().post(ApiEndpoints.accountingCashFlows, {
-        'type': _type,
-        'description': _descCtrl.text.trim(),
-        'amount': double.tryParse(_amountCtrl.text.trim()) ?? 0,
-        'category': _categoryCtrl.text.trim().isEmpty ? null : _categoryCtrl.text.trim(),
-        'date': DateTime.now().toIso8601String().substring(0, 10),
+        'flow_type': _type,
+        'description': _descriptionController.text.trim(),
+        'amount': amount,
+        'category': _category,
+        'payment_method': _paymentMethod,
+        'flow_date': DateTime.now().toIso8601String(),
       });
       if (mounted) Navigator.pop(context, true);
-    } catch (e) {
-      setState(() { _error = e.toString(); _loading = false; });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      child: SizedBox(
-        width: 400,
+    final categories = _type == 'in'
+        ? const {'autre_entree': 'Autre entrée'}
+        : const {
+            'autre_sortie': 'Autre sortie',
+            'achat_papier': 'Achat de papier',
+            'consommable': 'Consommables',
+            'maintenance': 'Maintenance',
+            'loyer': 'Loyer',
+            'salaire': 'Salaire',
+          };
+
+    return AlertDialog(
+      title: const Text('Enregistrer un mouvement de trésorerie'),
+      content: SizedBox(
+        width: 430,
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _DialogHeader(title: 'Nouveau mouvement de trésorerie', icon: Icons.account_balance_wallet_rounded),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_error != null) _ErrorBanner(_error!),
-                  const _FieldLabel('Type de mouvement *'),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => setState(() => _type = 'in'),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: BoxDecoration(
-                              color: _type == 'in' ? AppColors.vert.withOpacity(0.1) : AppColors.fond,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: _type == 'in' ? AppColors.vert : AppColors.bord),
-                            ),
-                            child: Text(
-                              '📥 Entrée',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: _type == 'in' ? AppColors.vert : AppColors.gris,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => setState(() => _type = 'out'),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: BoxDecoration(
-                              color: _type == 'out' ? AppColors.rouge.withOpacity(0.1) : AppColors.fond,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: _type == 'out' ? AppColors.rouge : AppColors.bord),
-                            ),
-                            child: Text(
-                              '📤 Sortie',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: _type == 'out' ? AppColors.rouge : AppColors.gris,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  const _FieldLabel('Description *'),
-                  _Input(controller: _descCtrl, hint: 'Ex: Paiement fournisseur papier A4'),
-                  const SizedBox(height: 14),
-                  const _FieldLabel('Montant (FCFA) *'),
-                  _Input(controller: _amountCtrl, hint: '0', keyboardType: TextInputType.number),
-                  const SizedBox(height: 14),
-                  const _FieldLabel('Catégorie'),
-                  _Input(controller: _categoryCtrl, hint: 'Ex: Fournitures, Loyer, Ventes...'),
-                ],
+            if (_error != null) ...[
+              Text(_error!, style: const TextStyle(color: AppColors.rouge)),
+              const SizedBox(height: 10),
+            ],
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'in', label: Text('Encaissement')),
+                ButtonSegment(value: 'out', label: Text('Décaissement')),
+              ],
+              selected: {_type},
+              onSelectionChanged: _loading
+                  ? null
+                  : (selection) => setState(() {
+                      _type = selection.first;
+                      _category = _type == 'in'
+                          ? 'autre_entree'
+                          : 'autre_sortie';
+                    }),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _descriptionController,
+              decoration: const InputDecoration(labelText: 'Libellé *'),
+              textCapitalization: TextCapitalization.sentences,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _amountController,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Montant *',
+                suffixText: 'FCFA',
               ),
             ),
-            _DialogActions(onConfirm: _loading ? null : _submit, isLoading: _loading),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _category,
+              decoration: const InputDecoration(
+                labelText: 'Nature du mouvement *',
+              ),
+              items: categories.entries
+                  .map(
+                    (entry) => DropdownMenuItem(
+                      value: entry.key,
+                      child: Text(entry.value),
+                    ),
+                  )
+                  .toList(),
+              onChanged: _loading
+                  ? null
+                  : (value) {
+                      if (value != null) setState(() => _category = value);
+                    },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _paymentMethod,
+              decoration: const InputDecoration(
+                labelText: 'Mode de paiement *',
+              ),
+              items: const [
+                DropdownMenuItem(value: 'cash', child: Text('Espèces')),
+                DropdownMenuItem(
+                  value: 'mobile_money',
+                  child: Text('Mobile Money'),
+                ),
+                DropdownMenuItem(
+                  value: 'bank_transfer',
+                  child: Text('Virement bancaire'),
+                ),
+                DropdownMenuItem(value: 'check', child: Text('Chèque')),
+              ],
+              onChanged: _loading
+                  ? null
+                  : (value) {
+                      if (value != null) setState(() => _paymentMethod = value);
+                    },
+            ),
           ],
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: _loading ? null : () => Navigator.pop(context),
+          child: const Text('Annuler'),
+        ),
+        FilledButton.icon(
+          onPressed: _loading ? null : _submit,
+          icon: _loading
+              ? const SizedBox.square(
+                  dimension: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_outlined, size: 17),
+          label: const Text('Enregistrer'),
+        ),
+      ],
     );
   }
-}
-
-
-
-// ─── Widgets locaux ──────────────────────────────────────────────────────────
-
-class _ScreenHeader extends StatelessWidget {
-  final String title; final IconData icon; final String? actionLabel; final VoidCallback? onAction; final Widget? child;
-  const _ScreenHeader({required this.title, required this.icon, this.actionLabel, this.onAction, this.child});
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-    decoration: const BoxDecoration(color: AppColors.blanc, border: Border(bottom: BorderSide(color: AppColors.bord))),
-    child: Row(children: [
-      Container(width: 34, height: 34, decoration: BoxDecoration(color: AppColors.bleu.withOpacity(0.1), borderRadius: BorderRadius.circular(8)), child: Icon(icon, size: 18, color: AppColors.bleu)),
-      const SizedBox(width: 12),
-      Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.bleu)),
-      const SizedBox(width: 20),
-      if (child != null) Expanded(child: child!) else const Spacer(),
-      if (actionLabel != null && onAction != null) ElevatedButton(onPressed: onAction, style: ElevatedButton.styleFrom(backgroundColor: AppColors.orange, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)), elevation: 0), child: Text(actionLabel!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
-    ]),
-  );
-}
-
-class _FilterChip extends StatelessWidget {
-  final String label; final bool active; final VoidCallback onTap;
-  const _FilterChip({required this.label, required this.active, required this.onTap});
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(right: 6),
-    child: GestureDetector(onTap: onTap, child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(color: active ? AppColors.bleu : AppColors.fond, borderRadius: BorderRadius.circular(14), border: Border.all(color: active ? AppColors.bleu : AppColors.bord)),
-      child: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: active ? Colors.white : AppColors.gris)),
-    )),
-  );
-}
-
-class _DialogHeader extends StatelessWidget {
-  final String title; final IconData icon;
-  const _DialogHeader({required this.title, required this.icon});
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-    decoration: const BoxDecoration(color: AppColors.bleu, borderRadius: BorderRadius.vertical(top: Radius.circular(10))),
-    child: Row(children: [
-      Icon(icon, color: Colors.white, size: 18), const SizedBox(width: 10),
-      Expanded(child: Text(title, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900))),
-      IconButton(icon: const Icon(Icons.close, color: Colors.white, size: 16), onPressed: () => Navigator.pop(context), padding: EdgeInsets.zero, constraints: const BoxConstraints()),
-    ]),
-  );
-}
-
-class _ErrorBanner extends StatelessWidget {
-  final String message; const _ErrorBanner(this.message);
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(10), margin: const EdgeInsets.only(bottom: 14),
-    decoration: BoxDecoration(color: AppColors.rouge.withOpacity(0.1), borderRadius: BorderRadius.circular(6), border: Border.all(color: AppColors.rouge.withOpacity(0.3))),
-    child: Text(message, style: const TextStyle(color: AppColors.rouge, fontSize: 12, fontWeight: FontWeight.w600)),
-  );
-}
-
-class _FieldLabel extends StatelessWidget {
-  final String label; const _FieldLabel(this.label);
-  @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.bleu)));
-}
-
-class _Input extends StatelessWidget {
-  final TextEditingController controller; final String hint; final TextInputType? keyboardType; final int maxLines;
-  const _Input({required this.controller, required this.hint, this.keyboardType, this.maxLines = 1});
-  @override
-  Widget build(BuildContext context) => TextField(
-    controller: controller, keyboardType: keyboardType, maxLines: maxLines,
-    decoration: InputDecoration(hintText: hint, hintStyle: const TextStyle(color: AppColors.gris, fontSize: 12),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: AppColors.bord)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: AppColors.bord)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), isDense: true),
-    style: const TextStyle(fontSize: 13),
-  );
-}
-
-class _DialogActions extends StatelessWidget {
-  final VoidCallback? onConfirm; final String confirmLabel; final bool isLoading;
-  const _DialogActions({this.onConfirm, this.confirmLabel = 'Enregistrer', this.isLoading = false});
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-    child: Row(children: [
-      Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context), style: OutlinedButton.styleFrom(foregroundColor: AppColors.gris, side: const BorderSide(color: AppColors.bord), padding: const EdgeInsets.symmetric(vertical: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))), child: const Text('Annuler'))),
-      const SizedBox(width: 10),
-      Expanded(flex: 2, child: ElevatedButton(onPressed: isLoading ? null : onConfirm, style: ElevatedButton.styleFrom(backgroundColor: AppColors.orange, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))),
-        child: isLoading ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Text(confirmLabel, style: const TextStyle(fontWeight: FontWeight.w700)))),
-    ]),
-  );
-}
-
-class _DataTable extends StatelessWidget {
-  final List<String> headers;
-  final List<List<String>> rows;
-  final List<Color>? rowColors;
-  final bool highlightLastCol;
-  const _DataTable({required this.headers, required this.rows, this.rowColors, this.highlightLastCol = false});
-  @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(color: AppColors.blanc, borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.bord)),
-    child: Column(children: [
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: const BoxDecoration(color: Color(0xFFF8FAFC), border: Border(bottom: BorderSide(color: AppColors.bord)), borderRadius: BorderRadius.vertical(top: Radius.circular(8))),
-        child: Row(children: headers.map((h) => Expanded(child: Text(h, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.gris, letterSpacing: 0.5)))).toList()),
-      ),
-      Expanded(child: ListView.separated(
-        itemCount: rows.length,
-        separatorBuilder: (_, __) => const Divider(height: 1, color: AppColors.bord),
-        itemBuilder: (ctx, i) {
-          final row = rows[i]; final color = rowColors?[i] ?? AppColors.texte;
-          return Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10), child: Row(children: row.asMap().entries.map((e) {
-            final isLast = e.key == row.length - 1;
-            return Expanded(child: Text(e.value, style: TextStyle(fontSize: 12, fontWeight: (highlightLastCol && isLast) ? FontWeight.w900 : FontWeight.w500, color: (highlightLastCol && isLast) ? color : AppColors.texte), overflow: TextOverflow.ellipsis));
-          }).toList()));
-        },
-      )),
-    ]),
-  );
 }

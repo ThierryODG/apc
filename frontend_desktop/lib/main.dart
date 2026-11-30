@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import 'app.dart';
 
-void main() {
+import 'startup_gate.dart';
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ApcApp());
+  runApp(const StartupGate());
 }

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
 import '../../../models/product.dart';
+import '../../shared/pagination_controls.dart';
 
 class CatalogScreen extends StatefulWidget {
   const CatalogScreen({super.key});
@@ -13,8 +16,18 @@ class CatalogScreen extends StatefulWidget {
 }
 
 class _CatalogScreenState extends State<CatalogScreen> {
+  static const _pageSize = 6;
+
   List<ProductCategory> _categories = [];
   List<Product> _products = [];
+  Product? _selectedProduct;
+  int? _selectedCategoryId;
+  int _page = 1;
+  int _lastPage = 1;
+  int _totalProducts = 0;
+  final _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  int _loadRequestId = 0;
   bool _loading = true;
   String? _error;
 
@@ -24,17 +37,37 @@ class _CatalogScreenState extends State<CatalogScreen> {
     _loadCatalog();
   }
 
-  Future<void> _loadCatalog() async {
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadCatalog({int? page}) async {
+    final requestId = ++_loadRequestId;
+    final requestedPage = page ?? _page;
     setState(() {
       _loading = true;
       _error = null;
     });
 
     try {
-      final res = await ApiClient().get(ApiEndpoints.adminCatalog);
+      final query = <String, String>{
+        'page': '$requestedPage',
+        'per_page': '$_pageSize',
+        if (_selectedCategoryId != null) 'category_id': '$_selectedCategoryId',
+        if (_searchController.text.trim().isNotEmpty)
+          'search': _searchController.text.trim(),
+      };
+      final res = await ApiClient().get(
+        '${ApiEndpoints.adminCatalog}?${Uri(queryParameters: query).query}',
+      );
       final rawCategories = res['categories'] ?? <dynamic>[];
-      final rawProducts = res['products'] ?? <dynamic>[];
+      final pageData = res['products'];
+      final rawProducts = ApiClient.extractList(res, 'products');
 
+      if (!mounted || requestId != _loadRequestId) return;
       setState(() {
         _categories = (rawCategories as List)
             .map(
@@ -42,17 +75,52 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   ProductCategory.fromJson(Map<String, dynamic>.from(e as Map)),
             )
             .toList();
-        _products = (rawProducts as List)
+        _products = rawProducts
             .map((e) => Product.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList();
+        _page = pageData is Map
+            ? int.tryParse('${pageData['current_page']}') ?? requestedPage
+            : requestedPage;
+        _lastPage = pageData is Map
+            ? int.tryParse('${pageData['last_page']}') ?? 1
+            : 1;
+        _totalProducts = pageData is Map
+            ? int.tryParse('${pageData['total']}') ?? _products.length
+            : _products.length;
+        _selectedProduct = _products
+            .where((product) => product.id == _selectedProduct?.id)
+            .firstOrNull;
+        _selectedProduct ??= _products.firstOrNull;
         _loading = false;
       });
     } catch (e) {
+      if (!mounted || requestId != _loadRequestId) return;
       setState(() {
         _error = e.toString();
         _loading = false;
       });
     }
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    final requestId = ++_loadRequestId;
+    setState(() {});
+
+    if (value.trim().isEmpty) {
+      _loadCatalog(page: 1);
+      return;
+    }
+
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted || requestId != _loadRequestId) return;
+      _loadCatalog(page: 1);
+    });
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    _onSearchChanged('');
   }
 
   Future<void> _openCategoryDialog({ProductCategory? category}) async {
@@ -120,7 +188,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     );
                   } else {
                     await ApiClient().put(
-                      '${ApiEndpoints.adminCatalogCategories}/${category.id}',
+                      ApiEndpoints.adminCatalogCategory(category.id),
                       payload,
                     );
                   }
@@ -369,7 +437,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     );
                   } else {
                     await ApiClient().put(
-                      '${ApiEndpoints.adminCatalogProducts}/${product.id}',
+                      ApiEndpoints.adminCatalogProduct(product.id),
                       payload,
                     );
                   }
@@ -421,9 +489,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
     );
 
     if (confirmed == true) {
-      await ApiClient().delete(
-        '${ApiEndpoints.adminCatalogProducts}/${product.id}',
-      );
+      await ApiClient().delete(ApiEndpoints.adminCatalogProduct(product.id));
       await _loadCatalog();
     }
   }
@@ -451,6 +517,37 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 ),
               ),
               const Spacer(),
+              SizedBox(
+                width: 210,
+                height: 36,
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: _onSearchChanged,
+                  onSubmitted: (_) {
+                    _searchDebounce?.cancel();
+                    _loadCatalog(page: 1);
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Rechercher un produit',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    suffixIcon: _searchController.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Effacer la recherche',
+                            onPressed: _clearSearch,
+                            icon: const Icon(Icons.close, size: 16),
+                          ),
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'Actualiser',
+                onPressed: _loading ? null : () => _loadCatalog(),
+                icon: const Icon(Icons.refresh),
+              ),
               ElevatedButton.icon(
                 onPressed: () => _openCategoryDialog(),
                 icon: const Icon(Icons.category_rounded, size: 16),
@@ -484,102 +581,143 @@ class _CatalogScreenState extends State<CatalogScreen> {
                         flex: 2,
                         child: _ListCard(
                           title: 'Catégories',
-                          children: _categories.isEmpty
-                              ? const [
-                                  Center(
-                                    child: Text(
-                                      'Aucune catégorie',
-                                      style: TextStyle(color: AppColors.gris),
-                                    ),
+                          children: <Widget>[
+                            ListTile(
+                              selected: _selectedCategoryId == null,
+                              title: const Text('Toutes les catégories'),
+                              onTap: () {
+                                setState(() => _selectedCategoryId = null);
+                                _loadCatalog(page: 1);
+                              },
+                            ),
+                            const Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: AppColors.bord,
+                            ),
+                            if (_categories.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Text(
+                                  'Aucune catégorie',
+                                  style: TextStyle(color: AppColors.gris),
+                                ),
+                              )
+                            else
+                              for (final category in _categories) ...[
+                                ListTile(
+                                  selected: _selectedCategoryId == category.id,
+                                  title: Text(category.name),
+                                  subtitle: Text(category.code),
+                                  onTap: () {
+                                    setState(
+                                      () => _selectedCategoryId = category.id,
+                                    );
+                                    _loadCatalog(page: 1);
+                                  },
+                                  trailing: IconButton(
+                                    icon: const Icon(Icons.edit_outlined),
+                                    onPressed: () =>
+                                        _openCategoryDialog(category: category),
                                   ),
-                                ]
-                              : _categories
-                                    .map(
-                                      (category) => ListTile(
-                                        title: Text(category.name),
-                                        subtitle: Text(category.code),
-                                        trailing: IconButton(
-                                          icon: const Icon(Icons.edit_outlined),
-                                          onPressed: () => _openCategoryDialog(
-                                            category: category,
-                                          ),
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
+                                ),
+                                const Divider(
+                                  height: 1,
+                                  thickness: 1,
+                                  color: AppColors.bord,
+                                ),
+                              ],
+                          ],
                         ),
                       ),
                       const SizedBox(width: 16),
                       Expanded(
-                        flex: 5,
+                        flex: 3,
                         child: _ListCard(
                           title: 'Produits / Prestations',
-                          children: _products.isEmpty
-                              ? const [
-                                  Center(
-                                    child: Text(
-                                      'Aucun produit',
-                                      style: TextStyle(color: AppColors.gris),
-                                    ),
+                          children: <Widget>[
+                            if (_products.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Text(
+                                  'Aucun produit',
+                                  style: TextStyle(color: AppColors.gris),
+                                ),
+                              )
+                            else
+                              for (final product in _products) ...[
+                                ListTile(
+                                  selected: _selectedProduct?.id == product.id,
+                                  onTap: () => setState(
+                                    () => _selectedProduct = product,
                                   ),
-                                ]
-                              : _products
-                                    .map(
-                                      (product) => ListTile(
-                                        title: Text(product.name),
-                                        subtitle: Text(
-                                          '${product.code} • ${product.unit} • ${product.unitPrice.toStringAsFixed(2)} FCFA',
+                                  title: Text(product.name),
+                                  subtitle: Text(
+                                    '${product.code} • ${product.unit} • ${product.unitPrice.toStringAsFixed(2)} FCFA',
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (product.allowDimensions)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.orange.withOpacity(
+                                              0.12,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            'Dimension',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.orange2,
+                                            ),
+                                          ),
                                         ),
-                                        trailing: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            if (product.allowDimensions)
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 8,
-                                                      vertical: 4,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: AppColors.orange
-                                                      .withOpacity(0.12),
-                                                  borderRadius:
-                                                      BorderRadius.circular(12),
-                                                ),
-                                                child: const Text(
-                                                  'Dimension',
-                                                  style: TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: AppColors.orange2,
-                                                  ),
-                                                ),
-                                              ),
-                                            const SizedBox(width: 8),
-                                            IconButton(
-                                              icon: const Icon(
-                                                Icons.edit_outlined,
-                                              ),
-                                              onPressed: () =>
-                                                  _openProductDialog(
-                                                    product: product,
-                                                  ),
-                                            ),
-                                            IconButton(
-                                              icon: const Icon(
-                                                Icons.delete_outline_rounded,
-                                                color: AppColors.rouge,
-                                              ),
-                                              onPressed: () =>
-                                                  _deleteProduct(product),
-                                            ),
-                                          ],
+                                      const SizedBox(width: 8),
+                                      IconButton(
+                                        icon: const Icon(Icons.edit_outlined),
+                                        onPressed: () => _openProductDialog(
+                                          product: product,
                                         ),
                                       ),
-                                    )
-                                    .toList(),
+                                      IconButton(
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          color: AppColors.rouge,
+                                        ),
+                                        onPressed: () =>
+                                            _deleteProduct(product),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Divider(
+                                  height: 1,
+                                  thickness: 1,
+                                  color: AppColors.bord,
+                                ),
+                              ],
+                            PaginationControls(
+                              page: _page,
+                              lastPage: _lastPage,
+                              totalItems: _totalProducts,
+                              pageSize: _pageSize,
+                              itemCount: _products.length,
+                              onPageChanged: (page) => _loadCatalog(page: page),
+                            ),
+                          ],
                         ),
                       ),
+                      const SizedBox(width: 16),
+                      Expanded(flex: 2, child: _productDetails()),
                     ],
                   ),
                 ),
@@ -587,6 +725,96 @@ class _CatalogScreenState extends State<CatalogScreen> {
       ],
     );
   }
+
+  Widget _productDetails() {
+    final product = _selectedProduct;
+    if (product == null) {
+      return const _ListCard(
+        title: 'Détail',
+        children: [
+          Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Sélectionnez un produit pour afficher ses informations.',
+              style: TextStyle(color: AppColors.gris),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final category = _categories
+        .where((item) => item.id == product.categoryId)
+        .firstOrNull;
+    return _ListCard(
+      title: 'Détail du produit',
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                product.name,
+                style: const TextStyle(
+                  color: AppColors.bleu,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _productDetailLine('Code', product.code),
+              _productDetailLine('Catégorie', category?.name ?? '—'),
+              _productDetailLine('Unité', product.unit),
+              _productDetailLine(
+                'Prix unitaire',
+                '${product.unitPrice.toStringAsFixed(2)} FCFA',
+              ),
+              _productDetailLine(
+                'TVA',
+                '${product.taxRate.toStringAsFixed(2)} %',
+              ),
+              _productDetailLine(
+                'Dimensions',
+                product.allowDimensions ? 'Activées' : 'Désactivées',
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _openProductDialog(product: product),
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: const Text('Modifier'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _productDetailLine(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 82,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 10, color: AppColors.gris),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ListCard extends StatelessWidget {
@@ -597,11 +825,11 @@ class _ListCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.blanc,
+    return Material(
+      color: AppColors.blanc,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.bord),
+        side: const BorderSide(color: AppColors.bord),
       ),
       child: Column(
         children: [
@@ -620,7 +848,9 @@ class _ListCard extends StatelessWidget {
               ),
             ),
           ),
-          ...children,
+          Expanded(
+            child: ListView(padding: EdgeInsets.zero, children: children),
+          ),
         ],
       ),
     );

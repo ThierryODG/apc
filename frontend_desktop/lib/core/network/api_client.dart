@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../constants/api_endpoints.dart';
+
 class ApiException implements Exception {
   final String message;
   final int statusCode;
@@ -22,6 +24,31 @@ class ApiClient {
 
   void setToken(String? token) {
     _authToken = token;
+  }
+
+  Future<void> checkServerReadiness() async {
+    try {
+      final response = await http
+          .get(Uri.parse(ApiEndpoints.readiness))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) {
+        throw ApiException(
+          'Le serveur n’est pas prêt (HTTP ${response.statusCode}).',
+          statusCode: response.statusCode,
+        );
+      }
+      final readiness = _handleResponse(response);
+      if (readiness['status'] != 'ready') {
+        throw ApiException(
+          'Le serveur n’a pas confirmé que l’API est prête.',
+          statusCode: response.statusCode,
+        );
+      }
+    } on ApiException {
+      rethrow;
+    } catch (error) {
+      throw ApiException('Serveur indisponible : $error');
+    }
   }
 
   Map<String, String> _headers() {
@@ -151,11 +178,24 @@ class ApiClient {
   }
 
   Map<String, dynamic> _handleResponse(http.Response response) {
+    if (response.statusCode == 204 && response.body.trim().isEmpty) {
+      return {};
+    }
+
     dynamic data;
     try {
       data = jsonDecode(response.body);
-    } catch (_) {
-      data = {'message': response.body};
+    } on FormatException {
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        throw ApiException(
+          'Le serveur a renvoyé un contenu non JSON (HTTP ${response.statusCode}). '
+          'Vérifiez l’adresse de l’API et la configuration de l’hébergement.',
+          statusCode: response.statusCode,
+        );
+      }
+      data = {
+        'message': 'Réponse non JSON du serveur (HTTP ${response.statusCode}).',
+      };
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
