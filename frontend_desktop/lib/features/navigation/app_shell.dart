@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/state/auth_state.dart';
 import 'app_sidebar.dart';
-import '../secretary/presentation/secretary_pos_screen.dart';
+import '../secretary/presentation/secretary_workspace_screen.dart';
 import '../secretary/presentation/orders_screen.dart';
 import '../secretary/presentation/customers_screen.dart';
 import '../secretary/presentation/inquiries_screen.dart';
@@ -11,12 +11,16 @@ import '../accounting/presentation/cash_flows_screen.dart';
 import '../accounting/presentation/expenses_screen.dart';
 import '../accounting/presentation/receivables_screen.dart';
 import '../accounting/presentation/daily_register_screen.dart';
-import '../admin/presentation/admin_dashboard_screen.dart';
+import '../admin/presentation/admin_workspace_screen.dart';
+import '../admin/presentation/reports_screen.dart';
+import '../admin/presentation/dashboard_screen.dart';
+import '../admin/presentation/stock_screen.dart';
 import '../admin/presentation/company_settings_screen.dart';
 import '../admin/presentation/fiscal_years_screen.dart';
 import '../admin/presentation/users_screen.dart';
 import '../admin/presentation/catalog_screen.dart';
 import '../admin/presentation/settings_screen.dart';
+import '../secretary/presentation/widgets/pos_topbar.dart';
 
 /// Shell principal de l'application.
 /// Compose : Sidebar (220px) | Zone principale (topbar + contenu routé)
@@ -52,7 +56,7 @@ class _AppShellState extends State<AppShell> {
     switch (_currentRoute) {
       // ── Secrétariat ──────────────────────────────────────────
       case 'secretary.pos':
-        return const SecretaryPosScreen();
+        return const SecretaryWorkspaceScreen();
       case 'secretary.orders':
         return const OrdersScreen();
       case 'secretary.customers':
@@ -75,6 +79,16 @@ class _AppShellState extends State<AppShell> {
       // ── Admin ────────────────────────────────────────────────
       case 'admin.dashboard':
         return const AdminDashboardScreen();
+      case 'admin.documents':
+        return const OrdersScreen();
+      case 'admin.products':
+        return const CatalogScreen();
+      case 'admin.stock':
+        return const StockScreen();
+      case 'admin.reporting':
+        return const ReportsScreen();
+      case 'admin.customers':
+        return const CustomersScreen();
       case 'admin.company':
         return const CompanySettingsScreen();
       case 'admin.fiscal_years':
@@ -93,6 +107,16 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    final role = AuthState().currentUser?.role;
+    if (role == 'admin' ||
+        (role != null && role != 'secretary' && role != 'accounting')) {
+      return const AdminWorkspaceScreen();
+    }
+
+    if (role == 'secretary') {
+      return const SecretaryWorkspaceScreen();
+    }
+
     return Scaffold(
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -103,7 +127,32 @@ class _AppShellState extends State<AppShell> {
                 onRouteChanged: (route) =>
                     setState(() => _currentRoute = route),
               ),
-              Expanded(child: _buildContent()),
+              Expanded(
+                child: Column(
+                  children: [
+                    const PosTopbar(),
+                    Expanded(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 240),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, animation) =>
+                            SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0.08, 0),
+                                end: Offset.zero,
+                              ).animate(animation),
+                              child: child,
+                            ),
+                        child: KeyedSubtree(
+                          key: ValueKey(_currentRoute),
+                          child: _buildContent(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           );
 

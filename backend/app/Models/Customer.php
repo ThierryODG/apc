@@ -12,6 +12,8 @@ class Customer extends Model
     protected $fillable = [
         'code',
         'name',
+        'customer_type',
+        'created_by_user_id',
         'phone',
         'email',
         'address',
@@ -37,5 +39,9 @@ class Customer extends Model
     {
         return $this->hasMany(Inquiry::class);
     }
-}
 
+    public function createdBy()
+    {
+        return $this->belongsTo(User::class, 'created_by_user_id');
+    }
+}

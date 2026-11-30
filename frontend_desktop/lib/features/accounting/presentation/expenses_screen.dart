@@ -282,7 +282,7 @@ class _CreateExpenseDialogState extends State<_CreateExpenseDialog> {
 
   @override
   Widget build(BuildContext context) => Dialog(
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
     child: SizedBox(
       width: 440,
       child: Column(
@@ -292,7 +292,7 @@ class _CreateExpenseDialogState extends State<_CreateExpenseDialog> {
             padding: const EdgeInsets.all(16),
             decoration: const BoxDecoration(
               color: AppColors.bleu,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(10)),
+              borderRadius: BorderRadius.zero,
             ),
             child: Row(
               children: [

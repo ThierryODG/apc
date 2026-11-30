@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Accounting;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreCashFlowRequest extends FormRequest
 {
@@ -17,10 +18,13 @@ class StoreCashFlowRequest extends FormRequest
             'flow_type' => ['required', 'string', 'in:in,out'],
             'category' => ['required', 'string', 'max:50'],
             'amount' => ['required', 'numeric', 'min:0.01'],
-            'payment_method' => ['required', 'string', 'in:cash,mobile_money,bank_transfer,check'],
+            'payment_method' => [
+                'required',
+                'string',
+                Rule::in(['cash', 'mobile_money', 'bank_transfer', 'check']),
+            ],
             'description' => ['required', 'string', 'max:255'],
             'flow_date' => ['nullable', 'date'],
         ];
     }
 }
-

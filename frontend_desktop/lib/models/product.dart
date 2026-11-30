@@ -37,6 +37,9 @@ class Product {
   final String widthLabel;
   final double defaultLength;
   final double defaultWidth;
+  final bool trackStock;
+  final double stockQuantity;
+  final String? categoryName;
 
   Product({
     required this.id,
@@ -54,9 +57,13 @@ class Product {
     this.widthLabel = 'Largeur (m)',
     this.defaultLength = 1,
     this.defaultWidth = 1,
+    this.trackStock = false,
+    this.stockQuantity = 0,
+    this.categoryName,
   });
 
   factory Product.fromJson(Map<String, dynamic> json) {
+    final category = json['category'];
     String emoji = '📄';
     final nameLower = (json['name'] as String? ?? '').toLowerCase();
     if (nameLower.contains('bâche') || nameLower.contains('banderole')) {
@@ -97,6 +104,10 @@ class Product {
           double.tryParse(json['default_length']?.toString() ?? '1') ?? 1.0,
       defaultWidth:
           double.tryParse(json['default_width']?.toString() ?? '1') ?? 1.0,
+      trackStock: json['track_stock'] == true,
+      stockQuantity:
+          double.tryParse(json['stock_quantity']?.toString() ?? '0') ?? 0,
+      categoryName: category is Map ? category['name']?.toString() : null,
     );
   }
 }

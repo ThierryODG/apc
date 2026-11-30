@@ -1,17 +1,25 @@
-# frontend_desktop
+# APC Desktop
 
-A new Flutter project.
+## Configurer le serveur API
 
-## Getting Started
+Toutes les routes backend sont centralisées dans `lib/core/constants/api_endpoints.dart`.
+L'origine du serveur se configure avec `APC_API_SERVER_URL`; l'application lui ajoute
+automatiquement `/api`. Indiquer uniquement le protocole, l'hôte et éventuellement le
+port, sans `/api` ni barre oblique finale.
 
-This project is a starting point for a Flutter application.
+Par défaut, le desktop utilise le backend local `http://127.0.0.1:8000`. Pour lancer
+l'application contre un autre serveur :
 
-A few resources to get you started if this is your first Flutter project:
+```powershell
+flutter run -d windows --dart-define=APC_API_SERVER_URL=https://www.example.com
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Pour créer la version Windows destinée à ce serveur :
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```powershell
+flutter build windows --release --dart-define=APC_API_SERVER_URL=https://www.example.com
+```
+
+Pour un serveur de développement, remplacer la valeur par son origine, par exemple
+`http://192.168.1.20:8000`. Chaque environnement doit être fourni au lancement ou à la
+compilation, sans modifier les routes des écrans.

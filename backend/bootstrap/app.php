@@ -1,5 +1,8 @@
 <?php
 
+use App\Http\Middleware\EnsureActiveFiscalYear;
+use App\Http\Middleware\EnsureUserRole;
+use App\Http\Middleware\EnsureWorkSessionActive;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -18,8 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
-            'role' => \App\Http\Middleware\EnsureUserRole::class,
-            'fiscal.active' => \App\Http\Middleware\EnsureActiveFiscalYear::class,
+            'role' => EnsureUserRole::class,
+            'fiscal.active' => EnsureActiveFiscalYear::class,
+            'work.session' => EnsureWorkSessionActive::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -31,6 +31,7 @@ class LoginController extends Controller
             ], 403);
         }
 
+        $user->loadMissing('customRole');
         $token = $user->createToken('apc_auth_token')->plainTextToken;
         $activeFiscalYear = FiscalYear::active();
         $company = Company::current();
@@ -44,6 +45,8 @@ class LoginController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role,
+                'role_name' => $user->role_name,
+                'permissions' => $user->customRole?->permissions ?? [],
                 'phone' => $user->phone,
             ],
             'active_fiscal_year' => $activeFiscalYear ? [
@@ -70,4 +73,3 @@ class LoginController extends Controller
         ]);
     }
 }
-

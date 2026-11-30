@@ -74,6 +74,11 @@ class ProductCatalogSeeder extends Seeder
                 'unit' => 'm2',
                 'unit_price' => 6500,
                 'tax_rate' => 0,
+                'allow_dimensions' => true,
+                'length_field' => true,
+                'width_field' => true,
+                'length_label' => 'Longueur (m)',
+                'width_label' => 'Largeur (m)',
             ]
         );
 
@@ -96,6 +101,11 @@ class ProductCatalogSeeder extends Seeder
                 'unit' => 'm2',
                 'unit_price' => 7500,
                 'tax_rate' => 0,
+                'allow_dimensions' => true,
+                'length_field' => true,
+                'width_field' => true,
+                'length_label' => 'Longueur (m)',
+                'width_label' => 'Largeur (m)',
             ]
         );
 
@@ -128,4 +138,3 @@ class ProductCatalogSeeder extends Seeder
         );
     }
 }
-

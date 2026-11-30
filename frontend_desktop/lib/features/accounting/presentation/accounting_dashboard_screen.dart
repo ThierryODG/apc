@@ -293,11 +293,11 @@ class _AccountingDashboardScreenState extends State<AccountingDashboardScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.blanc,
+                  Material(
+                    color: AppColors.blanc,
+                    shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.bord),
+                      side: const BorderSide(color: AppColors.bord),
                     ),
                     child: ListView.separated(
                       shrinkWrap: true,

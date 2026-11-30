@@ -13,5 +13,11 @@ class AppColors {
   static const Color vert = Color(0xFF16A34A);
   static const Color rouge = Color(0xFFDC2626);
   static const Color bord = Color(0xFFE1E6ED);
-}
 
+  static const Color dashboardPanelBackground = Color(0xFFFAFBFC);
+  static const Color dashboardPanelBorder = Color(0xFFDDE3E9);
+  static const Color dashboardPanelArtwork = Color(0x14717D8C);
+  static const Color dashboardCustomerShortcut = Color.fromARGB(255, 73, 1, 1);
+  static const Color dashboardQuoteShortcut = Color(0xFF000000);
+  static const Color dashboardPendingShortcut = Color(0xFF0B3C6E);
+}

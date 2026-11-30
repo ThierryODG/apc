@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+
 import '../../models/user.dart';
 import '../../models/company.dart';
 import '../../models/fiscal_year.dart';
@@ -23,6 +24,16 @@ class AuthState extends ChangeNotifier {
   bool get isAdmin => _currentUser?.role == 'admin';
   bool get isSecretary => _currentUser?.role == 'secretary' || isAdmin;
   bool get isAccounting => _currentUser?.role == 'accounting' || isAdmin;
+
+  bool hasPermission(String module, String action) {
+    final user = _currentUser;
+    if (user == null) return false;
+    if (user.role == 'admin') return true;
+    final permissions = user.permissions[module];
+    if (permissions is! Map) return false;
+    return permissions[action] == true ||
+        (action == 'view' && permissions['manage'] == true);
+  }
 
   Future<bool> login(String email, String password) async {
     try {
@@ -61,4 +72,3 @@ class AuthState extends ChangeNotifier {
     notifyListeners();
   }
 }
-

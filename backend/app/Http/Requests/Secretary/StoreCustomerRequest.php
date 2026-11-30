@@ -15,6 +15,7 @@ class StoreCustomerRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:150'],
+            'customer_type' => ['sometimes', 'string', 'in:entreprise,ong,institution,pme,particulier'],
             'phone' => ['nullable', 'string', 'max:50'],
             'email' => ['nullable', 'email', 'max:120'],
             'address' => ['nullable', 'string', 'max:255'],
@@ -24,4 +25,3 @@ class StoreCustomerRequest extends FormRequest
         ];
     }
 }
-

@@ -12,15 +12,22 @@ class CustomerController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Customer::query()->where('is_active', true);
+        $query = Customer::query()->where(
+            'is_active',
+            ! $request->boolean('inactive'),
+        );
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('phone', 'like', "%{$search}%")
-                  ->orWhere('code', 'like', "%{$search}%")
-                  ->orWhere('ifu_number', 'like', "%{$search}%");
+                    ->orWhere('phone', 'like', "%{$search}%")
+                    ->orWhere('code', 'like', "%{$search}%")
+                    ->orWhere('ifu_number', 'like', "%{$search}%");
             });
+        }
+
+        if ($type = $request->input('customer_type')) {
+            $query->where('customer_type', $type);
         }
 
         $customers = $query->orderBy('name')->paginate($request->input('per_page', 25));
@@ -37,6 +44,7 @@ class CustomerController extends Controller
 
         $count = Customer::count() + 1;
         $data['code'] = sprintf('CLT-%05d', $count);
+        $data['created_by_user_id'] = $request->user()->id;
 
         $customer = Customer::create($data);
 
@@ -72,7 +80,7 @@ class CustomerController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Fiche client mise à jour.",
+            'message' => 'Fiche client mise à jour.',
             'customer' => $customer,
         ]);
     }
@@ -86,5 +94,28 @@ class CustomerController extends Controller
             'message' => "Client {$customer->name} désactivé avec succès.",
         ]);
     }
-}
 
+    public function restore(Customer $customer): JsonResponse
+    {
+        $customer->update(['is_active' => true]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Client {$customer->name} réactivé avec succès.",
+            'customer' => $customer->fresh(),
+        ]);
+    }
+
+    public function forceDestroy(Customer $customer): JsonResponse
+    {
+        abort_if($customer->is_active, 409, 'Désactivez le client avant sa suppression définitive.');
+
+        $name = $customer->name;
+        $customer->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => "Client {$name} supprimé définitivement.",
+        ]);
+    }
+}

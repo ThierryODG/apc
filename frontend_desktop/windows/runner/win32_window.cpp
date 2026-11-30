@@ -17,6 +17,8 @@ namespace {
 #endif
 
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+constexpr int kMinimumWindowWidth = 1280;
+constexpr int kMinimumWindowHeight = 800;
 
 /// Registry key for app theme preference.
 ///
@@ -179,6 +181,16 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_CLOSE: {
+      const int answer = MessageBoxW(
+          hwnd, L"Voulez-vous vraiment quitter l'application ?",
+          L"Quitter l'application", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
+      if (answer == IDYES) {
+        DestroyWindow(hwnd);
+      }
+      return 0;
+    }
+
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();
@@ -195,6 +207,20 @@ Win32Window::MessageHandler(HWND hwnd,
       SetWindowPos(hwnd, nullptr, newRectSize->left, newRectSize->top, newWidth,
                    newHeight, SWP_NOZORDER | SWP_NOACTIVATE);
 
+      return 0;
+    }
+    case WM_GETMINMAXINFO: {
+      auto min_max_info = reinterpret_cast<MINMAXINFO*>(lparam);
+      UINT dpi = FlutterDesktopGetDpiForMonitor(
+          MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+      if (dpi == 0) {
+        dpi = 96;
+      }
+      const double scale_factor = dpi / 96.0;
+      min_max_info->ptMinTrackSize.x =
+          Scale(kMinimumWindowWidth, scale_factor);
+      min_max_info->ptMinTrackSize.y =
+          Scale(kMinimumWindowHeight, scale_factor);
       return 0;
     }
     case WM_SIZE: {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/constants/api_endpoints.dart';
@@ -31,7 +32,10 @@ class _InquiriesScreenState extends State<InquiriesScreen> {
         _loading = false;
       });
     } catch (e) {
-      setState(() { _error = e.toString(); _loading = false; });
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
     }
   }
 
@@ -53,44 +57,44 @@ class _InquiriesScreenState extends State<InquiriesScreen> {
     return '$n F';
   }
 
+  String _shortDate(dynamic value) {
+    if (value == null) return '';
+    final date = DateTime.tryParse(value.toString());
+    if (date == null) return '';
+    return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          height: 50,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: const BoxDecoration(
-            color: AppColors.blanc,
+            color: Color(0xFFE9EAEC),
             border: Border(bottom: BorderSide(color: AppColors.bord)),
           ),
           child: Row(
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: AppColors.bleu.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.request_quote_rounded, size: 18, color: AppColors.bleu),
-              ),
-              const SizedBox(width: 12),
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Demandes de Devis & Proformas', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.bleu)),
-                  Text('Recueil des besoins clients transmis à la Comptabilité', style: TextStyle(fontSize: 11, color: AppColors.gris)),
-                ],
+              const Text(
+                'Demandes de devis',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               const Spacer(),
-              ElevatedButton.icon(
+              IconButton(
+                tooltip: 'Actualiser',
+                onPressed: _load,
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.refresh, size: 19),
+              ),
+              OutlinedButton.icon(
                 onPressed: _openNewInquiryDialog,
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('Créer une demande de devis', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.bleu,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Ajouter'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  shape: const RoundedRectangleBorder(),
                 ),
               ),
             ],
@@ -100,119 +104,148 @@ class _InquiriesScreenState extends State<InquiriesScreen> {
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
-                  ? Center(child: Text(_error!, style: const TextStyle(color: AppColors.rouge)))
-                  : _inquiries.isEmpty
-                      ? const Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.request_quote_outlined, size: 48, color: AppColors.bord),
-                              SizedBox(height: 10),
-                              Text('Aucune demande de devis pour le moment.', style: TextStyle(color: AppColors.gris, fontSize: 13)),
-                            ],
-                          ),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.all(20),
-                          itemCount: _inquiries.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 10),
-                          itemBuilder: (_, i) {
-                            final inq = _inquiries[i];
-                            final status = inq['status'] ?? 'pending';
-                            final isConverted = status == 'converted' || status == 'completed';
-
-                            return Container(
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                color: AppColors.blanc,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: AppColors.bord),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 40,
-                                    height: 40,
-                                    decoration: BoxDecoration(
-                                      color: (isConverted ? AppColors.vert : AppColors.orange).withOpacity(0.1),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Icon(
-                                      isConverted ? Icons.check_circle_outline_rounded : Icons.pending_actions_rounded,
-                                      size: 20,
-                                      color: isConverted ? AppColors.vert : AppColors.orange,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Text(
-                                              inq['quote_number'] ?? '#${inq['id']}',
-                                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.bleu),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              inq['title'] ?? 'Demande de devis',
-                                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          'Client : ${inq['customer']?['name'] ?? 'Client inconnu'} ${inq['customer']?['phone'] != null ? '(${inq['customer']['phone']})' : ''}',
-                                          style: const TextStyle(fontSize: 11, color: AppColors.gris),
-                                        ),
-                                        if (inq['description'] != null && inq['description'].toString().isNotEmpty) ...[
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            inq['description'],
-                                            style: const TextStyle(fontSize: 11, color: AppColors.texte),
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 16),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        _fmt(inq['estimated_amount']),
-                                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.bleu),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: (isConverted ? AppColors.vert : AppColors.orange).withOpacity(0.1),
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
-                                        child: Text(
-                                          isConverted ? 'Validé en Commande' : 'En attente Chiffrage Compta',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w800,
-                                            color: isConverted ? AppColors.vert : AppColors.orange,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
+              ? Center(
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(color: AppColors.rouge),
+                  ),
+                )
+              : _inquiries.isEmpty
+              ? const Center(
+                  child: Text(
+                    'Aucune demande de devis.',
+                    style: TextStyle(color: AppColors.gris, fontSize: 13),
+                  ),
+                )
+              : Column(
+                  children: [
+                    Container(
+                      height: 34,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFDCDDDF),
+                        border: Border(
+                          bottom: BorderSide(color: AppColors.bord),
                         ),
+                      ),
+                      child: const Row(
+                        children: [
+                          Expanded(flex: 2, child: _InquiryColumnHeader('N°')),
+                          Expanded(
+                            flex: 3,
+                            child: _InquiryColumnHeader('Client'),
+                          ),
+                          Expanded(
+                            flex: 5,
+                            child: _InquiryColumnHeader('Objet'),
+                          ),
+                          Expanded(
+                            flex: 2,
+                            child: _InquiryColumnHeader('Date'),
+                          ),
+                          Expanded(
+                            flex: 2,
+                            child: _InquiryColumnHeader('Montant estimé'),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: _InquiryColumnHeader('État'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: _inquiries.length,
+                        itemBuilder: (context, index) {
+                          final inquiry = _inquiries[index];
+                          final status = inquiry['status'] ?? 'pending';
+                          final converted =
+                              status == 'converted' || status == 'completed';
+                          return Container(
+                            height: 40,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: const BoxDecoration(
+                              color: AppColors.blanc,
+                              border: Border(
+                                bottom: BorderSide(color: AppColors.bord),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  flex: 2,
+                                  child: Text(
+                                    inquiry['quote_number'] ??
+                                        '#${inquiry['id']}',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text(
+                                    inquiry['customer']?['name'] ?? '',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 5,
+                                  child: Text(
+                                    inquiry['title'] ?? '',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 2,
+                                  child: Text(
+                                    _shortDate(inquiry['created_at']),
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 2,
+                                  child: Text(
+                                    _fmt(inquiry['estimated_amount']),
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text(
+                                    converted
+                                        ? 'Converti en commande'
+                                        : 'En attente',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ],
     );
   }
+}
+
+class _InquiryColumnHeader extends StatelessWidget {
+  final String label;
+
+  const _InquiryColumnHeader(this.label);
+
+  @override
+  Widget build(BuildContext context) => Text(
+    label,
+    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+  );
 }
 
 class _NewInquiryDialog extends StatefulWidget {
@@ -242,7 +275,9 @@ class _NewInquiryDialogState extends State<_NewInquiryDialog> {
       final res = await ApiClient().get(ApiEndpoints.secretaryCustomers);
       final list = ApiClient.extractList(res, 'customers');
       setState(() {
-        _customers = list.map((c) => Customer.fromJson(c as Map<String, dynamic>)).toList();
+        _customers = list
+            .map((c) => Customer.fromJson(c as Map<String, dynamic>))
+            .toList();
         if (_customers.isNotEmpty) _selectedCustomer = _customers.first;
       });
     } catch (_) {}
@@ -253,7 +288,10 @@ class _NewInquiryDialogState extends State<_NewInquiryDialog> {
       setState(() => _error = 'Client et objet du devis sont obligatoires.');
       return;
     }
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       await ApiClient().post(ApiEndpoints.secretaryInquiries, {
         'customer_id': _selectedCustomer!.id,
@@ -263,14 +301,17 @@ class _NewInquiryDialogState extends State<_NewInquiryDialog> {
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      setState(() { _error = e.toString(); _loading = false; });
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      shape: const RoundedRectangleBorder(),
       child: SizedBox(
         width: 460,
         child: Column(
@@ -280,16 +321,31 @@ class _NewInquiryDialogState extends State<_NewInquiryDialog> {
               padding: const EdgeInsets.all(16),
               decoration: const BoxDecoration(
                 color: AppColors.bleu,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(10)),
+                borderRadius: BorderRadius.zero,
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.request_quote_rounded, color: Colors.white, size: 18),
+                  const Icon(
+                    Icons.request_quote_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
                   const SizedBox(width: 8),
-                  const Text('Nouvelle Demande de Devis', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900)),
+                  const Text(
+                    'Nouvelle Demande de Devis',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
                   const Spacer(),
                   IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white, size: 16),
+                    icon: const Icon(
+                      Icons.close,
+                      color: Colors.white,
+                      size: 16,
+                    ),
                     onPressed: () => Navigator.pop(context),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
@@ -306,48 +362,109 @@ class _NewInquiryDialogState extends State<_NewInquiryDialog> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(color: AppColors.rouge.withOpacity(0.08), borderRadius: BorderRadius.circular(6)),
-                      child: Text(_error!, style: const TextStyle(color: AppColors.rouge, fontSize: 12)),
+                      decoration: BoxDecoration(
+                        color: AppColors.rouge.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: const TextStyle(
+                          color: AppColors.rouge,
+                          fontSize: 12,
+                        ),
+                      ),
                     ),
-                  const Text('Client demandeur *', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.bleu)),
+                  const Text(
+                    'Client demandeur *',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.bleu,
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   if (_customers.isEmpty)
-                    const Text('Chargement des clients…', style: TextStyle(fontSize: 12, color: AppColors.gris))
+                    const Text(
+                      'Chargement des clients…',
+                      style: TextStyle(fontSize: 12, color: AppColors.gris),
+                    )
                   else
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(border: Border.all(color: AppColors.bord), borderRadius: BorderRadius.circular(6)),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: AppColors.bord),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<Customer>(
                           value: _selectedCustomer,
                           isExpanded: true,
-                          items: _customers.map((c) => DropdownMenuItem(
-                            value: c,
-                            child: Text('${c.name} (${c.code})', style: const TextStyle(fontSize: 13)),
-                          )).toList(),
-                          onChanged: (v) => setState(() => _selectedCustomer = v),
+                          items: _customers
+                              .map(
+                                (c) => DropdownMenuItem(
+                                  value: c,
+                                  child: Text(
+                                    '${c.name} (${c.code})',
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) =>
+                              setState(() => _selectedCustomer = v),
                         ),
                       ),
                     ),
                   const SizedBox(height: 14),
-                  const Text('Objet / Prestation demandée *', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.bleu)),
+                  const Text(
+                    'Objet / Prestation demandée *',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.bleu,
+                    ),
+                  ),
                   const SizedBox(height: 6),
-                  TextField(controller: _titleCtrl, decoration: const InputDecoration(hintText: 'Ex: Impression 5000 Dépliants 3 volets')),
+                  TextField(
+                    controller: _titleCtrl,
+                    decoration: const InputDecoration(
+                      hintText: 'Ex: Impression 5000 Dépliants 3 volets',
+                    ),
+                  ),
                   const SizedBox(height: 14),
-                  const Text('Détails techniques & spécifications', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.bleu)),
+                  const Text(
+                    'Détails techniques & spécifications',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.bleu,
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   TextField(
                     controller: _descCtrl,
                     maxLines: 3,
-                    decoration: const InputDecoration(hintText: 'Grammage, dimensions, finitions souhaitées…'),
+                    decoration: const InputDecoration(
+                      hintText: 'Grammage, dimensions, finitions souhaitées…',
+                    ),
                   ),
                   const SizedBox(height: 14),
-                  const Text('Montant indicatif ou budget estimé (FCFA)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.bleu)),
+                  const Text(
+                    'Montant indicatif ou budget estimé (FCFA)',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.bleu,
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   TextField(
                     controller: _amountCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(hintText: '0', suffixText: 'FCFA'),
+                    decoration: const InputDecoration(
+                      hintText: '0',
+                      suffixText: 'FCFA',
+                    ),
                   ),
                 ],
               ),
@@ -368,7 +485,14 @@ class _NewInquiryDialogState extends State<_NewInquiryDialog> {
                     child: ElevatedButton(
                       onPressed: _loading ? null : _submit,
                       child: _loading
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
                           : const Text('Transmettre à la Compta'),
                     ),
                   ),

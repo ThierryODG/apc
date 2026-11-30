@@ -1,42 +1,101 @@
 class ApiEndpoints {
-  static const String baseUrl = 'http://127.0.0.1:8000/api';
+  static const String serverOrigin = String.fromEnvironment(
+    'APC_API_SERVER_URL',
+    defaultValue: 'https://drope.page.gd',
+  );
+  static const String apiRoot = '$serverOrigin/api';
+  static const String readiness = '$apiRoot/health';
 
   // Auth
-  static const String login = '$baseUrl/auth/login';
-  static const String logout = '$baseUrl/auth/logout';
-  static const String me = '$baseUrl/auth/me';
+  static const String login = '$apiRoot/auth/login';
+  static const String logout = '$apiRoot/auth/logout';
+  static const String me = '$apiRoot/auth/me';
 
   // Secrétariat
-  static const String secretaryDashboard = '$baseUrl/secretary/dashboard';
-  static const String secretaryCustomers = '$baseUrl/secretary/customers';
-  static const String secretaryProducts = '$baseUrl/secretary/products';
-  static const String secretaryOrders = '$baseUrl/secretary/orders';
-  static const String secretaryInquiries = '$baseUrl/secretary/inquiries';
+  static const String secretaryDashboard = '$apiRoot/secretary/dashboard';
+  static const String secretaryCustomers = '$apiRoot/secretary/customers';
+  static String secretaryCustomer(int id) => '$apiRoot/secretary/customers/$id';
+  static String secretaryCustomerRestore(int id) =>
+      '$apiRoot/secretary/customers/$id/restore';
+  static String secretaryCustomerPermanentDelete(int id) =>
+      '$apiRoot/secretary/customers/$id/permanent';
+  static const String secretaryProducts = '$apiRoot/secretary/products';
+  static const String secretaryOrders = '$apiRoot/secretary/orders';
+  static const String secretaryOrderPreview =
+      '$apiRoot/secretary/orders/preview';
+  static const String secretaryInquiries = '$apiRoot/secretary/inquiries';
+  static const String secretarySessionStatus =
+      '$apiRoot/secretary/session/status';
+  static const String secretarySessionStart =
+      '$apiRoot/secretary/session/start';
+  static const String secretarySessionResume =
+      '$apiRoot/secretary/session/resume';
+  static const String secretarySessionClose =
+      '$apiRoot/secretary/session/close';
+  static String secretarySessionOrders(int sessionId) =>
+      '$apiRoot/secretary/session/$sessionId/orders';
+  static String secretaryOrderResume(int id) =>
+      '$apiRoot/secretary/orders/$id/resume';
+  static String secretaryOrderStatus(Object id) =>
+      '$apiRoot/secretary/orders/$id/status';
+  static const String secretaryOrderHold = '$apiRoot/secretary/orders/hold';
+  static String secretaryOrderDraft(int id) =>
+      '$apiRoot/secretary/orders/$id/draft';
   static String secretaryReceipt(int orderId) =>
-      '$baseUrl/secretary/orders/$orderId/receipt';
+      '$apiRoot/secretary/orders/$orderId/receipt';
   static String secretaryOrderPayment(int orderId) =>
-      '$baseUrl/secretary/orders/$orderId/payments';
+      '$apiRoot/secretary/orders/$orderId/payments';
+  static String secretaryOrder(int orderId) =>
+      '$apiRoot/secretary/orders/$orderId';
+  static String secretaryOrderCancel(int orderId) =>
+      '$apiRoot/secretary/orders/$orderId/cancel';
+
+  // Production
+  static const String productionOrders = '$apiRoot/production/orders';
+  static String productionOrder(int orderId) =>
+      '$apiRoot/production/orders/$orderId';
+  static String productionOrderWorkflow(int orderId) =>
+      '$apiRoot/production/orders/$orderId/workflow';
 
   // Comptabilité
-  static const String accountingDashboard = '$baseUrl/accounting/dashboard';
-  static const String accountingCashFlows = '$baseUrl/accounting/cash-flows';
-  static const String accountingExpenses = '$baseUrl/accounting/expenses';
-  static const String accountingPayments = '$baseUrl/accounting/payments';
-  static const String accountingReceivables = '$baseUrl/accounting/receivables';
+  static const String accountingDashboard = '$apiRoot/accounting/dashboard';
+  static const String accountingCashFlows = '$apiRoot/accounting/cash-flows';
+  static const String accountingExpenses = '$apiRoot/accounting/expenses';
+  static const String accountingPayments = '$apiRoot/accounting/payments';
+  static const String accountingReceivables = '$apiRoot/accounting/receivables';
   static const String dailyRegisterCurrent =
-      '$baseUrl/accounting/daily-register/current';
+      '$apiRoot/accounting/daily-register/current';
   static const String dailyRegisterOpen =
-      '$baseUrl/accounting/daily-register/open';
+      '$apiRoot/accounting/daily-register/open';
   static const String dailyRegisterClose =
-      '$baseUrl/accounting/daily-register/close';
+      '$apiRoot/accounting/daily-register/close';
 
   // Administration
-  static const String adminDashboard = '$baseUrl/admin/dashboard';
-  static const String adminCompany = '$baseUrl/admin/company';
-  static const String adminFiscalYears = '$baseUrl/admin/fiscal-years';
-  static const String adminUsers = '$baseUrl/admin/users';
-  static const String adminCatalog = '$baseUrl/admin/catalog';
+  static const String adminDashboard = '$apiRoot/admin/dashboard';
+  static const String adminReports = '$apiRoot/admin/reports';
+  static const String adminDailyRegisters = '$apiRoot/admin/daily-registers';
+  static const String adminCompany = '$apiRoot/admin/company';
+  static const String adminPaymentMethods = '$apiRoot/admin/payment-methods';
+  static const String adminFiscalYears = '$apiRoot/admin/fiscal-years';
+  static String adminFiscalYear(Object id) => '$adminFiscalYears/$id';
+  static String adminFiscalYearActivate(Object id) =>
+      '${adminFiscalYear(id)}/activate';
+  static String adminFiscalYearClose(Object id) =>
+      '${adminFiscalYear(id)}/close';
+  static const String adminUsers = '$apiRoot/admin/users';
+  static String adminUser(Object id) => '$adminUsers/$id';
+  static String adminUserToggleActive(Object id) =>
+      '${adminUser(id)}/toggle-active';
+  static const String adminRoles = '$apiRoot/admin/roles';
+  static String adminRole(String slug) =>
+      '$adminRoles/${Uri.encodeComponent(slug)}';
+  static const String adminCatalog = '$apiRoot/admin/catalog';
+  static const String adminStock = '$apiRoot/admin/stock';
+  static String adminStockProduct(Object id) => '$adminStock/products/$id';
   static const String adminCatalogCategories =
-      '$baseUrl/admin/catalog/categories';
-  static const String adminCatalogProducts = '$baseUrl/admin/catalog/products';
+      '$apiRoot/admin/catalog/categories';
+  static String adminCatalogCategory(Object id) =>
+      '$adminCatalogCategories/$id';
+  static const String adminCatalogProducts = '$apiRoot/admin/catalog/products';
+  static String adminCatalogProduct(Object id) => '$adminCatalogProducts/$id';
 }

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+
+import '../../../core/constants/api_endpoints.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
-import '../../../core/constants/api_endpoints.dart';
+import '../../shared/pagination_controls.dart';
 
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key});
@@ -11,10 +13,27 @@ class OrdersScreen extends StatefulWidget {
 }
 
 class _OrdersScreenState extends State<OrdersScreen> {
+  static const _pageSize = 6;
+  static const _statuses = <(String, String)>[
+    ('all', 'Toutes les ventes'),
+    ('draft', 'En attente'),
+    ('confirmed', 'Confirmées'),
+    ('in_production', 'En production'),
+    ('ready', 'Prêtes'),
+    ('delivered', 'Livrées'),
+    ('cancelled', 'Annulées'),
+  ];
+
+  final _searchController = TextEditingController();
   List<Map<String, dynamic>> _orders = [];
-  bool _loading = true;
-  String? _error;
+  Map<String, dynamic>? _selectedOrder;
   String _statusFilter = 'all';
+  bool _loading = true;
+  bool _detailLoading = false;
+  String? _error;
+  int _page = 1;
+  int _lastPage = 1;
+  int _totalOrders = 0;
 
   @override
   void initState() {
@@ -22,74 +41,198 @@ class _OrdersScreenState extends State<OrdersScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({int? page}) async {
+    final requestedPage = page ?? _page;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      final res = await ApiClient().get(ApiEndpoints.secretaryOrders);
-      final list = ApiClient.extractList(res, 'orders');
+      final query = <String, String>{
+        'page': '$requestedPage',
+        'per_page': '$_pageSize',
+        if (_statusFilter != 'all') 'status': _statusFilter,
+        if (_searchController.text.trim().isNotEmpty)
+          'search': _searchController.text.trim(),
+      };
+      final response = await ApiClient().get(
+        '${ApiEndpoints.secretaryOrders}?${Uri(queryParameters: query).query}',
+      );
+      final pageData = response['orders'];
+      final list = ApiClient.extractList(response, 'orders');
+      if (!mounted) return;
       setState(() {
         _orders = list.cast<Map<String, dynamic>>();
+        _page = pageData is Map
+            ? int.tryParse('${pageData['current_page']}') ?? requestedPage
+            : requestedPage;
+        _lastPage = pageData is Map
+            ? int.tryParse('${pageData['last_page']}') ?? 1
+            : 1;
+        _totalOrders = pageData is Map
+            ? int.tryParse('${pageData['total']}') ?? _orders.length
+            : _orders.length;
+        _selectedOrder = _orders
+            .where((order) => order['id'] == _selectedOrder?['id'])
+            .firstOrNull;
+        _selectedOrder ??= _orders.firstOrNull;
         _loading = false;
       });
-    } catch (e) {
-      setState(() { _error = e.toString(); _loading = false; });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
     }
   }
 
-  List<Map<String, dynamic>> get _filtered {
-    if (_statusFilter == 'all') return _orders;
-    return _orders.where((o) => o['status'] == _statusFilter).toList();
-  }
-
-  Color _statusColor(String? status) {
-    switch (status) {
-      case 'paid': return AppColors.vert;
-      case 'pending': return AppColors.orange;
-      case 'in_production': return AppColors.bleu2;
-      case 'completed': return AppColors.bleu;
-      case 'cancelled': return AppColors.rouge;
-      default: return AppColors.gris;
+  Future<void> _selectOrder(Map<String, dynamic> order) async {
+    setState(() {
+      _selectedOrder = order;
+      _detailLoading = true;
+    });
+    try {
+      final response = await ApiClient().get(
+        ApiEndpoints.secretaryOrder(order['id'] as int),
+      );
+      if (!mounted || _selectedOrder?['id'] != order['id']) return;
+      setState(() {
+        _selectedOrder = Map<String, dynamic>.from(
+          response['order'] as Map? ?? order,
+        );
+        _detailLoading = false;
+      });
+    } catch (error) {
+      if (!mounted || _selectedOrder?['id'] != order['id']) return;
+      setState(() => _detailLoading = false);
+      _showMessage('Impossible de charger le détail de la vente : $error');
     }
   }
 
-  String _statusLabel(String? status) {
-    switch (status) {
-      case 'paid': return 'Payé';
-      case 'pending': return 'En attente';
-      case 'in_production': return 'En production';
-      case 'completed': return 'Terminé';
-      case 'cancelled': return 'Annulé';
-      default: return status ?? '—';
-    }
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  String _fmt(dynamic v) {
-    final n = (double.tryParse('$v') ?? 0).toInt();
-    if (n >= 1000) return '${n ~/ 1000} ${(n % 1000).toString().padLeft(3, '0')} F';
-    return '$n F';
+  String _statusLabel(String? status) => switch (status) {
+    'draft' => 'En attente',
+    'confirmed' => 'Confirmée',
+    'in_production' => 'En production',
+    'ready' => 'Prête',
+    'delivered' => 'Livrée',
+    'cancelled' => 'Annulée',
+    _ => status ?? '—',
+  };
+
+  String _paymentLabel(String? status) => switch (status) {
+    'paid' => 'Payée',
+    'partial' => 'Partielle',
+    'unpaid' => 'Non payée',
+    _ => status ?? '—',
+  };
+
+  String _formatAmount(dynamic value) {
+    final amount = (double.tryParse('$value') ?? 0).round();
+    return '${amount.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ' ')} F';
+  }
+
+  String _formatDate(dynamic value) {
+    if (value == null) return '—';
+    final date = DateTime.tryParse(value.toString());
+    if (date == null) return value.toString();
+    return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Column(
       children: [
-        _ScreenHeader(
-          title: 'Commandes',
-          icon: Icons.receipt_long_rounded,
+        Container(
+          height: 54,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            border: Border(bottom: BorderSide(color: theme.dividerColor)),
+          ),
           child: Row(
             children: [
-              for (final f in [
-                ('all', 'Toutes'),
-                ('pending', 'En attente'),
-                ('in_production', 'Production'),
-                ('paid', 'Payées'),
-                ('completed', 'Terminées'),
-              ])
-                _FilterChip(
-                  label: f.$2,
-                  active: _statusFilter == f.$1,
-                  onTap: () => setState(() => _statusFilter = f.$1),
+              Text(
+                'Ventes',
+                style: TextStyle(
+                  color: theme.colorScheme.primary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
                 ),
+              ),
+              const Spacer(),
+              SizedBox(
+                width: 230,
+                height: 36,
+                child: TextField(
+                  controller: _searchController,
+                  onSubmitted: (_) => _load(page: 1),
+                  decoration: const InputDecoration(
+                    hintText: 'N° de vente ou client',
+                    prefixIcon: Icon(Icons.search, size: 18),
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'Rechercher',
+                onPressed: () => _load(page: 1),
+                icon: const Icon(Icons.search),
+              ),
+              IconButton(
+                tooltip: 'Actualiser',
+                onPressed: _loading ? null : () => _load(),
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
+        ),
+        Container(
+          height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: const BoxDecoration(
+            color: Color(0xFFF4F5F6),
+            border: Border(bottom: BorderSide(color: AppColors.bord)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.filter_list, size: 17, color: AppColors.gris),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: _statuses.map((status) {
+                    final selected = _statusFilter == status.$1;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(status.$2),
+                        selected: selected,
+                        onSelected: (_) {
+                          setState(() => _statusFilter = status.$1);
+                          _load(page: 1);
+                        },
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
             ],
           ),
         ),
@@ -97,131 +240,266 @@ class _OrdersScreenState extends State<OrdersScreen> {
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
-                  ? Center(child: Text(_error!, style: const TextStyle(color: AppColors.rouge)))
-                  : _filtered.isEmpty
-                      ? const Center(child: Text('Aucune commande.', style: TextStyle(color: AppColors.gris)))
-                      : Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: AppColors.blanc,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: AppColors.bord),
-                            ),
-                            child: Column(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFFF8FAFC),
-                                    border: Border(bottom: BorderSide(color: AppColors.bord)),
-                                    borderRadius: BorderRadius.vertical(top: Radius.circular(8)),
-                                  ),
-                                  child: const Row(
-                                    children: [
-                                      Expanded(flex: 2, child: _ColHeader('N° CMD')),
-                                      Expanded(flex: 3, child: _ColHeader('CLIENT')),
-                                      Expanded(flex: 2, child: _ColHeader('DATE')),
-                                      Expanded(flex: 2, child: _ColHeader('MONTANT')),
-                                      Expanded(flex: 2, child: _ColHeader('STATUT')),
-                                      Expanded(flex: 2, child: _ColHeader('PAIEMENT')),
-                                    ],
-                                  ),
-                                ),
-                                Expanded(
-                                  child: ListView.separated(
-                                    itemCount: _filtered.length,
-                                    separatorBuilder: (_, __) => const Divider(height: 1, color: AppColors.bord),
-                                    itemBuilder: (ctx, i) {
-                                      final o = _filtered[i];
-                                      final status = o['status'] as String?;
-                                      final payStatus = o['payment_status'] as String?;
-                                      return Padding(
-                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                                        child: Row(
-                                          children: [
-                                            Expanded(flex: 2, child: Text('#${o['id']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.bleu))),
-                                            Expanded(flex: 3, child: Text(o['customer']?['name'] ?? 'Comptoir', style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis)),
-                                            Expanded(flex: 2, child: Text(_shortDate(o['created_at']), style: const TextStyle(fontSize: 11, color: AppColors.gris))),
-                                            Expanded(flex: 2, child: Text(_fmt(o['total_amount']), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
-                                            Expanded(flex: 2, child: _StatusBadge(label: _statusLabel(status), color: _statusColor(status))),
-                                            Expanded(flex: 2, child: _StatusBadge(
-                                              label: payStatus == 'paid' ? 'Payé' : payStatus == 'partial' ? 'Partiel' : 'Non payé',
-                                              color: payStatus == 'paid' ? AppColors.vert : payStatus == 'partial' ? AppColors.orange : AppColors.rouge,
-                                            )),
-                                          ],
+              ? Center(
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(color: AppColors.rouge),
+                  ),
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      flex: 7,
+                      child: Column(
+                        children: [
+                          _tableHeader(),
+                          Expanded(
+                            child: _orders.isEmpty
+                                ? const Center(child: Text('Aucune vente.'))
+                                : ListView.builder(
+                                    itemCount: _orders.length,
+                                    itemBuilder: (context, index) {
+                                      final order = _orders[index];
+                                      final selected =
+                                          _selectedOrder?['id'] == order['id'];
+                                      return InkWell(
+                                        onTap: () => _selectOrder(order),
+                                        child: Container(
+                                          height: 44,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: selected
+                                                ? const Color(0xFFDCEAF7)
+                                                : Colors.white,
+                                            border: const Border(
+                                              bottom: BorderSide(
+                                                color: AppColors.bord,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                flex: 2,
+                                                child: Text(
+                                                  '${order['order_number'] ?? '#${order['id']}'}',
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ),
+                                              Expanded(
+                                                flex: 3,
+                                                child: Text(
+                                                  '${order['customer']?['name'] ?? 'Comptoir'}',
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ),
+                                              Expanded(
+                                                flex: 2,
+                                                child: Text(
+                                                  _formatDate(
+                                                    order['order_date'] ??
+                                                        order['created_at'],
+                                                  ),
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ),
+                                              Expanded(
+                                                flex: 2,
+                                                child: Text(
+                                                  _formatAmount(
+                                                    order['total_amount'],
+                                                  ),
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ),
+                                              Expanded(
+                                                flex: 2,
+                                                child: Text(
+                                                  _statusLabel(
+                                                    order['status'] as String?,
+                                                  ),
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       );
                                     },
                                   ),
-                                ),
-                              ],
-                            ),
                           ),
-                        ),
+                          PaginationControls(
+                            page: _page,
+                            lastPage: _lastPage,
+                            totalItems: _totalOrders,
+                            pageSize: _pageSize,
+                            itemCount: _orders.length,
+                            onPageChanged: (page) => _load(page: page),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const VerticalDivider(width: 1),
+                    Expanded(flex: 4, child: _buildDetails(theme)),
+                  ],
+                ),
         ),
       ],
     );
   }
 
-  String _shortDate(dynamic dt) {
-    if (dt == null) return '—';
-    try {
-      final d = DateTime.parse(dt.toString());
-      return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
-    } catch (_) { return dt.toString().substring(0, 10); }
-  }
-}
+  Widget _tableHeader() => Container(
+    height: 36,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    color: const Color(0xFFF4F5F6),
+    child: const Row(
+      children: [
+        Expanded(flex: 2, child: _ColumnLabel('N° VENTE')),
+        Expanded(flex: 3, child: _ColumnLabel('CLIENT')),
+        Expanded(flex: 2, child: _ColumnLabel('DATE')),
+        Expanded(flex: 2, child: _ColumnLabel('TOTAL')),
+        Expanded(flex: 2, child: _ColumnLabel('ÉTAT')),
+      ],
+    ),
+  );
 
-
-
-// ─── Widgets locaux ──────────────────────────────────────────────────────────
-
-class _ScreenHeader extends StatelessWidget {
-  final String title; final IconData icon; final String? actionLabel; final VoidCallback? onAction; final Widget? child;
-  const _ScreenHeader({required this.title, required this.icon, this.actionLabel, this.onAction, this.child});
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      decoration: const BoxDecoration(color: AppColors.blanc, border: Border(bottom: BorderSide(color: AppColors.bord))),
-      child: Row(children: [
-        Container(width: 34, height: 34, decoration: BoxDecoration(color: AppColors.bleu.withOpacity(0.1), borderRadius: BorderRadius.circular(8)), child: Icon(icon, size: 18, color: AppColors.bleu)),
-        const SizedBox(width: 12),
-        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.bleu)),
-        const SizedBox(width: 20),
-        if (child != null) Expanded(child: child!) else const Spacer(),
-        if (actionLabel != null && onAction != null) ElevatedButton(onPressed: onAction, style: ElevatedButton.styleFrom(backgroundColor: AppColors.orange, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)), elevation: 0), child: Text(actionLabel!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
-      ]),
+  Widget _buildDetails(ThemeData theme) {
+    final order = _selectedOrder;
+    if (order == null) {
+      return const Center(
+        child: Text('Sélectionnez une vente pour afficher son détail.'),
+      );
+    }
+    final items = order['items'] as List? ?? const [];
+    final customer = order['customer'] as Map?;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          height: 52,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            border: Border(bottom: BorderSide(color: theme.dividerColor)),
+          ),
+          child: Text(
+            '${order['order_number'] ?? 'Vente #${order['id']}'}',
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+        ),
+        if (_detailLoading)
+          const LinearProgressIndicator(minHeight: 2)
+        else
+          const SizedBox(height: 2),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              _detailLine('Client', '${customer?['name'] ?? 'Comptoir'}'),
+              _detailLine('Téléphone', '${customer?['phone'] ?? '—'}'),
+              _detailLine(
+                'Date',
+                _formatDate(order['order_date'] ?? order['created_at']),
+              ),
+              _detailLine('État', _statusLabel(order['status'] as String?)),
+              _detailLine(
+                'Paiement',
+                _paymentLabel(order['payment_status'] as String?),
+              ),
+              _detailLine('Total', _formatAmount(order['total_amount'])),
+              const Divider(height: 24),
+              const Text(
+                'Articles',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              if (items.isEmpty)
+                const Text(
+                  'Aucun détail d’article disponible.',
+                  style: TextStyle(color: AppColors.gris),
+                )
+              else
+                ...items.map((rawItem) {
+                  final item = Map<String, dynamic>.from(rawItem as Map);
+                  final product = item['product'] as Map?;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${product?['name'] ?? item['description'] ?? 'Article'}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        Text(
+                          '${item['quantity'] ?? 1} × ${_formatAmount(item['unit_price'])}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ),
+      ],
     );
   }
-}
 
-class _ColHeader extends StatelessWidget {
-  final String label; const _ColHeader(this.label);
-  @override Widget build(BuildContext context) => Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.gris, letterSpacing: 0.5));
-}
-
-class _StatusBadge extends StatelessWidget {
-  final String label; final Color color; const _StatusBadge({required this.label, required this.color});
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10), border: Border.all(color: color.withOpacity(0.3))),
-    child: Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color)),
+  Widget _detailLine(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 90,
+          child: Text(
+            label,
+            style: const TextStyle(color: AppColors.gris, fontSize: 11),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
   );
 }
 
-class _FilterChip extends StatelessWidget {
-  final String label; final bool active; final VoidCallback onTap;
-  const _FilterChip({required this.label, required this.active, required this.onTap});
+class _ColumnLabel extends StatelessWidget {
+  const _ColumnLabel(this.text);
+  final String text;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(right: 6),
-    child: GestureDetector(onTap: onTap, child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(color: active ? AppColors.bleu : AppColors.fond, borderRadius: BorderRadius.circular(14), border: Border.all(color: active ? AppColors.bleu : AppColors.bord)),
-      child: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: active ? Colors.white : AppColors.gris)),
-    )),
+  Widget build(BuildContext context) => Text(
+    text,
+    style: const TextStyle(
+      color: AppColors.gris,
+      fontSize: 10,
+      fontWeight: FontWeight.w800,
+    ),
   );
 }

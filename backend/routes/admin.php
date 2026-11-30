@@ -4,6 +4,9 @@ use App\Http\Controllers\Admin\CompanyController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\FiscalYearController;
 use App\Http\Controllers\Admin\ProductCatalogController;
+use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\RoleController;
+use App\Http\Controllers\Admin\StockController;
 use App\Http\Controllers\Admin\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -17,21 +20,33 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
     // Dashboard Direction / Administration
     Route::get('/dashboard', [DashboardController::class, 'index']);
+    Route::get('/reports', [ReportController::class, 'index']);
+    Route::get('/daily-registers', [ReportController::class, 'dailyRegisters']);
 
     // Paramètres de l'entreprise (Nom, IFU, RCCM, Contacts, Logo, Pied de page reçu)
     Route::get('/company', [CompanyController::class, 'show']);
     Route::put('/company', [CompanyController::class, 'update']);
     Route::post('/company/logo', [CompanyController::class, 'uploadLogo']);
+    Route::get('/payment-methods', [CompanyController::class, 'paymentMethods']);
+    Route::put('/payment-methods', [CompanyController::class, 'updatePaymentMethods']);
 
     // Gestion des Exercices / Années d'activité (ex: 2025-2026)
     Route::get('/fiscal-years', [FiscalYearController::class, 'index']);
     Route::post('/fiscal-years', [FiscalYearController::class, 'store']);
+    Route::put('/fiscal-years/{fiscalYear}', [FiscalYearController::class, 'update']);
+    Route::delete('/fiscal-years/{fiscalYear}', [FiscalYearController::class, 'destroy']);
     Route::post('/fiscal-years/{fiscalYear}/activate', [FiscalYearController::class, 'activate']);
     Route::post('/fiscal-years/{fiscalYear}/close', [FiscalYearController::class, 'close']);
 
     // Gestion des Utilisateurs & Profils (Secrétaire, Comptabilité, Admin)
     Route::get('/users', [UserController::class, 'index']);
+    Route::get('/roles', [RoleController::class, 'index']);
+    Route::post('/roles', [RoleController::class, 'store']);
+    Route::put('/roles/{role}', [RoleController::class, 'update']);
+    Route::delete('/roles/{role}', [RoleController::class, 'destroy']);
     Route::post('/users', [UserController::class, 'store']);
+    Route::put('/users/{user}', [UserController::class, 'update']);
+    Route::put('/users/{user}/service-end-time', [UserController::class, 'updateServiceEndTime']);
     Route::patch('/users/{user}/toggle-active', [UserController::class, 'toggleActive']);
 
     // Gestion du catalogue produits & prestations
@@ -42,5 +57,8 @@ Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
     Route::post('/catalog/products', [ProductCatalogController::class, 'storeProduct']);
     Route::put('/catalog/products/{product}', [ProductCatalogController::class, 'updateProduct']);
     Route::delete('/catalog/products/{product}', [ProductCatalogController::class, 'destroyProduct']);
-});
 
+    // Inventaire séparé du catalogue afin de limiter les écritures aux champs de stock.
+    Route::get('/stock', [ProductCatalogController::class, 'index']);
+    Route::put('/stock/products/{product}', [StockController::class, 'updateProduct']);
+});

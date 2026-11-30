@@ -32,7 +32,7 @@ class DailyRegisterController extends Controller
             ->whereDate('flow_date', $today)
             ->where('flow_type', 'in')
             ->where('payment_method', 'cash')
-            ->where('category', '!=', 'vente_comptoir')
+            ->whereNotIn('category', ['vente_comptoir', 'reglement_client'])
             ->sum('amount');
 
         $cashOut = (float) CashFlow::where('fiscal_year_id', $fiscalYear->id)
@@ -121,7 +121,7 @@ class DailyRegisterController extends Controller
             ->whereDate('flow_date', $today)
             ->where('flow_type', 'in')
             ->where('payment_method', 'cash')
-            ->where('category', '!=', 'vente_comptoir')
+            ->whereNotIn('category', ['vente_comptoir', 'reglement_client'])
             ->sum('amount');
 
         $cashOut = (float) CashFlow::where('fiscal_year_id', $fiscalYear->id)

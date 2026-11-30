@@ -10,16 +10,33 @@ use Illuminate\Http\Request;
 
 class ProductCatalogController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         $categories = ProductCategory::query()
             ->orderBy('name')
             ->get();
 
-        $products = Product::query()
-            ->with('category:id,name,code')
+        $query = Product::query()
+            ->with('category:id,name,code');
+
+        if ($categoryId = $request->input('category_id')) {
+            $query->where('category_id', $categoryId);
+        }
+
+        if ($request->has('track_stock')) {
+            $query->where('track_stock', $request->boolean('track_stock'));
+        }
+
+        if ($search = $request->input('search')) {
+            $query->where(function ($products) use ($search) {
+                $products->where('name', 'like', "%{$search}%")
+                    ->orWhere('code', 'like', "%{$search}%");
+            });
+        }
+
+        $products = $query
             ->orderBy('name')
-            ->get();
+            ->paginate(min(100, max(1, $request->integer('per_page', 6))));
 
         return response()->json([
             'success' => true,
@@ -49,7 +66,7 @@ class ProductCatalogController extends Controller
     public function updateCategory(Request $request, ProductCategory $category): JsonResponse
     {
         $data = $request->validate([
-            'code' => ['sometimes', 'string', 'max:50', 'unique:product_categories,code,' . $category->id],
+            'code' => ['sometimes', 'string', 'max:50', 'unique:product_categories,code,'.$category->id],
             'name' => ['sometimes', 'string', 'max:150'],
             'description' => ['nullable', 'string'],
             'is_active' => ['nullable', 'boolean'],
@@ -92,6 +109,8 @@ class ProductCatalogController extends Controller
             'width_label' => ['nullable', 'string', 'max:50'],
             'default_length' => ['nullable', 'numeric', 'min:0'],
             'default_width' => ['nullable', 'numeric', 'min:0'],
+            'track_stock' => ['nullable', 'boolean'],
+            'stock_quantity' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $product = Product::create($data);
@@ -107,7 +126,7 @@ class ProductCatalogController extends Controller
     {
         $data = $request->validate([
             'category_id' => ['nullable', 'exists:product_categories,id'],
-            'code' => ['sometimes', 'string', 'max:50', 'unique:products,code,' . $product->id],
+            'code' => ['sometimes', 'string', 'max:50', 'unique:products,code,'.$product->id],
             'name' => ['sometimes', 'string', 'max:150'],
             'description' => ['nullable', 'string'],
             'unit' => ['nullable', 'string', 'max:30'],
@@ -121,6 +140,8 @@ class ProductCatalogController extends Controller
             'width_label' => ['nullable', 'string', 'max:50'],
             'default_length' => ['nullable', 'numeric', 'min:0'],
             'default_width' => ['nullable', 'numeric', 'min:0'],
+            'track_stock' => ['sometimes', 'boolean'],
+            'stock_quantity' => ['sometimes', 'numeric', 'min:0'],
         ]);
 
         $product->update($data);
