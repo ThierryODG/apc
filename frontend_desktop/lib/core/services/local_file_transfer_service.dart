@@ -72,7 +72,7 @@ class LocalFileTransferService {
   final Set<String> _sendingPeers = {};
   HttpServer? _httpServer;
   RawDatagramSocket? _receiverSocket;
-  RawDatagramSocket? _clientSocket;
+  final List<RawDatagramSocket> _clientSockets = [];
   Timer? _retryTimer;
   Timer? _discoveryTimer;
   SharedPreferences? _preferences;
@@ -113,7 +113,7 @@ class LocalFileTransferService {
         if (secret != null) _secrets[peer.deviceId] = secret;
       }
       await _preferences!.setString(_deviceIdKey, _deviceId);
-      await _ensureClientSocket();
+      await _ensureClientSockets();
       if (_receiverEnabled) await _startReceiver();
       unawaited(_discoverReceiversSafely());
       if (jobs.value.any((job) => job.status == TransferJobStatus.queued)) {
@@ -138,8 +138,10 @@ class LocalFileTransferService {
     _discoveryTimer = null;
     _discoveryRun++;
     await _stopReceiver();
-    _clientSocket?.close();
-    _clientSocket = null;
+    for (final socket in _clientSockets) {
+      socket.close();
+    }
+    _clientSockets.clear();
     _initialized = false;
     _preferences = null;
   }
@@ -219,16 +221,19 @@ class LocalFileTransferService {
       _discoveryTimer?.cancel();
       final discoveryRun = ++_discoveryRun;
       peers.value = [];
-      final socket = await _ensureClientSocket();
-      socket.broadcastEnabled = true;
+      final sockets = await _ensureClientSockets();
       final probe = utf8.encode(
         jsonEncode({'type': 'apc-discover-v1', 'device_id': _deviceId}),
       );
-      final sent = socket.send(
-        probe,
-        InternetAddress(_discoveryAddress),
-        _receiverPort,
-      );
+      var sent = 0;
+      for (final socket in sockets) {
+        socket.broadcastEnabled = true;
+        sent += socket.send(
+          probe,
+          InternetAddress(_discoveryAddress),
+          _receiverPort,
+        );
+      }
       if (sent == 0) {
         throw const SocketException(
           'Le signal de découverte n’a pas été envoyé.',
@@ -255,6 +260,42 @@ class LocalFileTransferService {
       status.value = _networkHelp(error.message);
       rethrow;
     }
+  }
+
+  Future<TransferPeer?> discoverReceiverAt(String address) async {
+    final target = InternetAddress.tryParse(address.trim());
+    if (target == null || target.type != InternetAddressType.IPv4) {
+      throw const FormatException(
+        'Saisissez une adresse IPv4 valide pour le poste de réception.',
+      );
+    }
+
+    _ensureInitialized();
+    _discoveryTimer?.cancel();
+    final discoveryRun = ++_discoveryRun;
+    peers.value = [];
+    final sockets = await _ensureClientSockets();
+    final probe = utf8.encode(
+      jsonEncode({'type': 'apc-discover-v1', 'device_id': _deviceId}),
+    );
+    var sent = 0;
+    for (final socket in sockets) {
+      sent += socket.send(probe, target, _receiverPort);
+    }
+    if (sent == 0) {
+      throw SocketException(
+        'La recherche n’a pas pu être envoyée à ${target.address}.',
+      );
+    }
+
+    status.value = 'Recherche du poste ${target.address}…';
+    final peer = await _waitForPeerAt(target.address, discoveryRun);
+    if (peer == null && _initialized && discoveryRun == _discoveryRun) {
+      status.value =
+          'Aucun poste ne répond à ${target.address}. Vérifiez son adresse IP, '
+          'que la réception est activée et que l’application reste ouverte.';
+    }
+    return peer;
   }
 
   Future<void> _discoverReceiversSafely() async {
@@ -462,13 +503,48 @@ class LocalFileTransferService {
     _receiverSocket = null;
   }
 
-  Future<RawDatagramSocket> _ensureClientSocket() async {
-    final existing = _clientSocket;
-    if (existing != null) return existing;
-    final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-    _clientSocket = socket;
-    socket.listen(_handleClientDatagrams);
-    return socket;
+  Future<List<RawDatagramSocket>> _ensureClientSockets() async {
+    if (_clientSockets.isNotEmpty) return _clientSockets;
+
+    final interfaces = await NetworkInterface.list(
+      includeLoopback: false,
+      type: InternetAddressType.IPv4,
+    );
+    final addresses = <String, InternetAddress>{};
+    for (final interface in interfaces) {
+      for (final address in interface.addresses) {
+        final bytes = address.rawAddress;
+        if (address.type != InternetAddressType.IPv4 ||
+            address.isLoopback ||
+            (bytes[0] == 169 && bytes[1] == 254)) {
+          continue;
+        }
+        addresses[address.address] = address;
+      }
+    }
+
+    SocketException? lastError;
+    for (final address in addresses.values) {
+      try {
+        final socket = await RawDatagramSocket.bind(address, 0);
+        _clientSockets.add(socket);
+        socket.listen(_handleClientDatagrams);
+      } on SocketException catch (error) {
+        lastError = error;
+        debugPrint(
+          'Impossible d’ouvrir le socket de découverte sur '
+          '${address.address} : $error',
+        );
+      }
+    }
+
+    if (_clientSockets.isEmpty && lastError != null) throw lastError;
+    if (_clientSockets.isEmpty) {
+      final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      _clientSockets.add(socket);
+      socket.listen(_handleClientDatagrams);
+    }
+    return _clientSockets;
   }
 
   void _handleDiscoveryDatagrams(RawSocketEvent event) {
@@ -502,29 +578,31 @@ class LocalFileTransferService {
 
   void _handleClientDatagrams(RawSocketEvent event) {
     if (event != RawSocketEvent.read) return;
-    final socket = _clientSocket;
-    if (socket == null) return;
-    Datagram? datagram;
-    while ((datagram = socket.receive()) != null) {
-      try {
-        final message = jsonDecode(utf8.decode(datagram!.data));
-        if (message is! Map ||
-            message['type'] != 'apc-receiver-v1' ||
-            message['device_id'] == _deviceId) {
+    for (final socket in _clientSockets) {
+      Datagram? datagram;
+      while ((datagram = socket.receive()) != null) {
+        try {
+          final message = jsonDecode(utf8.decode(datagram!.data));
+          if (message is! Map ||
+              message['type'] != 'apc-receiver-v1' ||
+              message['device_id'] == _deviceId) {
+            continue;
+          }
+          final port = int.tryParse(message['port']?.toString() ?? '');
+          final id = message['device_id']?.toString() ?? '';
+          if (port == null || port < 1 || port > 65535 || id.isEmpty) {
+            continue;
+          }
+          final peer = TransferPeer(
+            deviceId: id,
+            name: message['name']?.toString() ?? 'Poste de réception',
+            address: datagram.address.address,
+            port: port,
+          );
+          _rememberPeer(peer);
+        } on FormatException {
           continue;
         }
-        final port = int.tryParse(message['port']?.toString() ?? '');
-        final id = message['device_id']?.toString() ?? '';
-        if (port == null || port < 1 || port > 65535 || id.isEmpty) continue;
-        final peer = TransferPeer(
-          deviceId: id,
-          name: message['name']?.toString() ?? 'Poste de réception',
-          address: datagram.address.address,
-          port: port,
-        );
-        _rememberPeer(peer);
-      } on FormatException {
-        continue;
       }
     }
   }
@@ -537,7 +615,56 @@ class LocalFileTransferService {
     peers.value = updated;
     status.value = 'Poste découvert : ${peer.name}.';
     if (_secrets.containsKey(peer.deviceId)) {
+      unawaited(_persistPairedPeerLocation(peer));
       unawaited(_sendQueuedTransfers(peer.deviceId));
+    }
+  }
+
+  Future<TransferPeer?> _waitForPeerAt(
+    String address,
+    int discoveryRun, {
+    String? deviceId,
+  }) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 3));
+    while (_initialized &&
+        discoveryRun == _discoveryRun &&
+        DateTime.now().isBefore(deadline)) {
+      final peer = peers.value
+          .where(
+            (peer) =>
+                peer.address == address &&
+                (deviceId == null || peer.deviceId == deviceId),
+          )
+          .firstOrNull;
+      if (peer != null) return peer;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    return peers.value
+        .where(
+          (peer) =>
+              peer.address == address &&
+              (deviceId == null || peer.deviceId == deviceId),
+        )
+        .firstOrNull;
+  }
+
+  Future<void> _persistPairedPeerLocation(TransferPeer peer) async {
+    try {
+      final paired = await pairedPeers();
+      if (!paired.any((item) => item.deviceId == peer.deviceId)) return;
+      final updated = [
+        peer,
+        ...paired.where((item) => item.deviceId != peer.deviceId),
+      ];
+      await _preferences!.setStringList(
+        _pairedDevicesKey,
+        updated.map((item) => jsonEncode(item.toJson())).toList(),
+      );
+    } on PlatformException catch (error) {
+      status.value =
+          'Impossible d’enregistrer l’adresse du poste : '
+          '${error.message ?? error.code}';
+      debugPrint('Mise à jour du poste appairé impossible : $error');
     }
   }
 
@@ -809,19 +936,56 @@ class LocalFileTransferService {
   }
 
   Future<void> _sendQueuedTransfers(String peerId) async {
-    if (_sendingPeers.contains(peerId)) return;
-    final peer = peers.value
-        .where((item) => item.deviceId == peerId)
-        .firstOrNull;
-    final encodedKey = _secrets[peerId];
-    if (peer == null || encodedKey == null) return;
-    _sendingPeers.add(peerId);
+    if (!_sendingPeers.add(peerId)) return;
     try {
+      final encodedKey = _secrets[peerId];
+      if (encodedKey == null) {
+        await _setQueuedPeerError(
+          peerId,
+          'L’appairage local est manquant. Appairez à nouveau ce poste.',
+          failed: true,
+        );
+        return;
+      }
+
+      var peer = peers.value
+          .where((item) => item.deviceId == peerId)
+          .firstOrNull;
+      if (peer == null) {
+        await discoverReceivers();
+        peer = await _waitForDiscoveredPeer(peerId);
+      }
+      if (peer == null) {
+        final savedPeer = (await pairedPeers())
+            .where((item) => item.deviceId == peerId)
+            .firstOrNull;
+        if (savedPeer != null) {
+          peer = await discoverReceiverAt(savedPeer.address);
+          if (peer?.deviceId != peerId) peer = null;
+        }
+      }
+      if (peer == null) {
+        await _setQueuedPeerError(
+          peerId,
+          'Le poste appairé est introuvable. Vérifiez qu’il est allumé, '
+          'connecté au réseau et que la réception est activée.',
+        );
+        return;
+      }
+
       final key = _decodePairingCode(encodedKey);
-      for (final job in jobs.value.where(
-        (item) =>
-            item.peerId == peerId && item.status == TransferJobStatus.queued,
-      )) {
+      final attemptedJobs = <String>{};
+      while (true) {
+        final job = jobs.value
+            .where(
+              (item) =>
+                  item.peerId == peerId &&
+                  item.status == TransferJobStatus.queued &&
+                  !attemptedJobs.contains(item.id),
+            )
+            .firstOrNull;
+        if (job == null) break;
+        attemptedJobs.add(job.id);
         await _sendJob(job, peer, key);
       }
     } on FormatException catch (error) {
@@ -839,6 +1003,8 @@ class LocalFileTransferService {
       }
       status.value = 'La clé d’appairage de ce poste est invalide.';
       await _persistJobs();
+    } on SocketException catch (error) {
+      await _setQueuedPeerError(peerId, _networkHelp(error.message));
     } on PlatformException catch (error) {
       status.value =
           'Accès au stockage sécurisé impossible : ${error.message ?? error.code}';
@@ -846,6 +1012,41 @@ class LocalFileTransferService {
     } finally {
       _sendingPeers.remove(peerId);
     }
+  }
+
+  Future<TransferPeer?> _waitForDiscoveredPeer(String deviceId) async {
+    final discoveryRun = _discoveryRun;
+    final deadline = DateTime.now().add(const Duration(seconds: 3));
+    while (_initialized &&
+        discoveryRun == _discoveryRun &&
+        DateTime.now().isBefore(deadline)) {
+      final peer = peers.value
+          .where((peer) => peer.deviceId == deviceId)
+          .firstOrNull;
+      if (peer != null) return peer;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    return peers.value.where((peer) => peer.deviceId == deviceId).firstOrNull;
+  }
+
+  Future<void> _setQueuedPeerError(
+    String peerId,
+    String message, {
+    bool failed = false,
+  }) async {
+    for (final job in jobs.value.where(
+      (item) =>
+          item.peerId == peerId && item.status == TransferJobStatus.queued,
+    )) {
+      _updateJob(
+        job.copyWith(
+          status: failed ? TransferJobStatus.failed : TransferJobStatus.queued,
+          error: message,
+        ),
+      );
+    }
+    status.value = message;
+    await _persistJobs();
   }
 
   Future<void> _sendJob(

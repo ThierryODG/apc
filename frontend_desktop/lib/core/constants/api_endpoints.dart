@@ -1,7 +1,7 @@
 class ApiEndpoints {
   static const String serverOrigin = String.fromEnvironment(
     'APC_API_SERVER_URL',
-    defaultValue: 'https://drope.page.gd',
+    defaultValue: 'https://lartizan.alwaysdata.net',
   );
   static const String apiRoot = '$serverOrigin/api';
   static const String readiness = '$apiRoot/health';

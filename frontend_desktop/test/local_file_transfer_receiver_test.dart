@@ -203,6 +203,7 @@ void main() {
       port: receiver.receiverPort!,
     );
     await sender.pairReceiver(peer, await receiver.receiverPairingCode());
+    sender.peers.value = [];
 
     final source = File(
       '${temporaryDirectory.path}${Platform.pathSeparator}maquette.pdf',
