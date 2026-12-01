@@ -201,11 +201,6 @@ class _FileTransferWorkspaceState extends State<FileTransferWorkspace> {
   }
 
   Future<void> _openPairing() async {
-    try {
-      await _service.discoverReceivers();
-    } catch (error) {
-      if (mounted) _showMessage(error.toString(), isError: true);
-    }
     if (!mounted) return;
     final result = await showDialog<TransferPeer>(
       context: context,
@@ -1152,6 +1147,56 @@ class _DiscoveredReceiversDialogState
     extends State<_DiscoveredReceiversDialog> {
   bool _searching = false;
 
+  Future<void> _searchByAddress() async {
+    final controller = TextEditingController();
+    final address = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Rechercher par adresse IP'),
+        content: SizedBox(
+          width: 360,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Adresse IPv4 du poste atelier',
+              hintText: '192.168.1.25',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (value) => Navigator.pop(context, value),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('Rechercher'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || address == null || address.trim().isEmpty) return;
+
+    setState(() => _searching = true);
+    try {
+      await widget.service.discoverReceiverAt(address);
+      await Future<void>.delayed(const Duration(seconds: 2));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Recherche impossible : $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
   Future<void> _refresh() async {
     setState(() => _searching = true);
     try {
@@ -1231,6 +1276,11 @@ class _DiscoveredReceiversDialogState
           onPressed: _searching ? null : _refresh,
           icon: const Icon(Icons.refresh),
           label: Text(_searching ? 'Recherche…' : 'Rechercher'),
+        ),
+        TextButton.icon(
+          onPressed: _searching ? null : _searchByAddress,
+          icon: const Icon(Icons.lan_outlined),
+          label: const Text('Par adresse IP'),
         ),
         TextButton(
           onPressed: () => Navigator.pop(context),

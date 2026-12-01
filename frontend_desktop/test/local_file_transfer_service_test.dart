@@ -25,4 +25,13 @@ void main() {
       expect(LocalFileTransferService.safeFileSegment('design.'), 'design');
     });
   });
+
+  test('direct receiver search rejects non-IPv4 addresses', () async {
+    final service = LocalFileTransferService();
+
+    await expectLater(
+      service.discoverReceiverAt('not-an-ip'),
+      throwsA(isA<FormatException>()),
+    );
+  });
 }
