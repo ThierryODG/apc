@@ -5,8 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:printing/printing.dart';
 
+import '../../../core/constants/api_endpoints.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/services/local_file_transfer_service.dart';
 import '../../../core/state/app_preferences.dart';
+import '../../../core/state/auth_state.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -18,6 +21,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _headerController = TextEditingController();
   final _footerController = TextEditingController();
+  final _settingsPasswordController = TextEditingController();
   List<Printer> _printers = [];
   String? _printerUrl;
   String? _logoPath;
@@ -38,6 +42,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _transferPairingCode;
   bool _receiverEnabled = false;
   bool _savingTransferSettings = false;
+  bool _databaseBusy = false;
+  bool _settingsPasswordConfigured = false;
+  bool _savingSettingsPassword = false;
 
   @override
   void initState() {
@@ -48,6 +55,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadSettings() async {
     final transfers = LocalFileTransferService.instance;
     final preferences = await AppPreferences.loadPrintPreferences();
+    var settingsPasswordConfigured = false;
+    if (AuthState().isAdmin) {
+      try {
+        final response = await ApiClient().get(
+          ApiEndpoints.adminSettingsAccessPassword,
+        );
+        settingsPasswordConfigured = response['configured'] == true;
+      } catch (error) {
+        if (mounted) {
+          _showMessage(
+            'Impossible de charger la sécurité des paramètres : $error',
+          );
+        }
+      }
+    }
     String? pairingCode;
     if (transfers.receiverEnabled) {
       try {
@@ -76,6 +98,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _transferDirectory = transfers.receiverDirectory;
       _transferNameController.text = transfers.deviceName;
       _transferPairingCode = pairingCode;
+      _settingsPasswordConfigured = settingsPasswordConfigured;
       _loading = false;
     });
 
@@ -155,6 +178,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _saveSettingsAccessPassword({bool disable = false}) async {
+    if (!AuthState().isAdmin || _savingSettingsPassword) return;
+    final password = disable ? '' : _settingsPasswordController.text.trim();
+    if (password.isNotEmpty && password.length < 8) {
+      _showMessage('Le mot de passe doit contenir au moins 8 caractères.');
+      return;
+    }
+    setState(() => _savingSettingsPassword = true);
+    try {
+      final response = await ApiClient().put(
+        ApiEndpoints.adminSettingsAccessPassword,
+        {'password': password.isEmpty ? null : password},
+      );
+      if (!mounted) return;
+      setState(() {
+        _settingsPasswordConfigured = response['configured'] == true;
+        _settingsPasswordController.clear();
+        _savingSettingsPassword = false;
+      });
+      _showMessage('${response['message'] ?? 'Sécurité mise à jour.'}');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _savingSettingsPassword = false);
+      _showMessage('Impossible d’enregistrer le mot de passe : $error');
+    }
+  }
+
   Future<void> _pickLogo() async {
     try {
       final file = await openFile(
@@ -222,6 +272,163 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) _showMessage('Code d’appairage copié.');
   }
 
+  String get _databaseBackupDirectoryPath {
+    final home =
+        Platform.environment['USERPROFILE'] ??
+        Platform.environment['HOME'] ??
+        Directory.current.path;
+    return '$home\\Documents\\APC\\Sauvegardes';
+  }
+
+  Future<Directory> _databaseBackupDirectory() async {
+    final directory = Directory(_databaseBackupDirectoryPath);
+    await directory.create(recursive: true);
+    return directory;
+  }
+
+  Future<void> _backupDatabase() async {
+    if (!AuthState().isAdmin || _databaseBusy) return;
+    setState(() => _databaseBusy = true);
+    try {
+      final bytes = await ApiClient().getBytes(
+        ApiEndpoints.adminDatabaseBackup,
+      );
+      final directory = await _databaseBackupDirectory();
+      final now = DateTime.now();
+      final timestamp =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-'
+          '${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}';
+      final file = File('${directory.path}\\apc-database-$timestamp.apcdb');
+      await file.writeAsBytes(bytes, flush: true);
+      if (mounted) {
+        _showMessage('Sauvegarde enregistrée : ${file.path}');
+      }
+    } catch (error) {
+      if (mounted) {
+        _showMessage('Impossible de sauvegarder la base : $error');
+      }
+    } finally {
+      if (mounted) setState(() => _databaseBusy = false);
+    }
+  }
+
+  Future<void> _restoreDatabase() async {
+    if (!AuthState().isAdmin || _databaseBusy) return;
+    setState(() => _databaseBusy = true);
+    try {
+      final directory = await _databaseBackupDirectory();
+      final file = await openFile(
+        initialDirectory: directory.path,
+        acceptedTypeGroups: const [
+          XTypeGroup(label: 'Sauvegarde APC', extensions: ['apcdb']),
+        ],
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      final preview = await ApiClient().postFile(
+        ApiEndpoints.adminDatabaseRestorePreview,
+        bytes,
+        file.name,
+      );
+      final summary = _asMap(preview['summary']);
+      final rowsToAdd = int.tryParse('${summary['rows_to_add']}') ?? 0;
+      final alreadyPresent = int.tryParse('${summary['already_present']}') ?? 0;
+      final conflicts = int.tryParse('${summary['conflicts']}') ?? 0;
+      final previewToken = preview['preview_token']?.toString();
+      if (previewToken == null || previewToken.isEmpty) {
+        throw StateError(
+          'Le serveur n’a pas préparé l’aperçu de restauration.',
+        );
+      }
+
+      if (!mounted) return;
+      if (rowsToAdd == 0) {
+        _showMessage(
+          'Aucune nouvelle donnée à ajouter. '
+          '$alreadyPresent élément(s) existent déjà et $conflicts conflit(s) '
+          'seront conservés côté serveur.',
+        );
+        return;
+      }
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Confirmer la restauration'),
+          content: Text(
+            '$rowsToAdd nouvel(le)(s) enregistrement(s) seront ajouté(s). '
+            '$alreadyPresent existent déjà et seront conservés. '
+            '$conflicts conflit(s) seront ignorés au profit des données du serveur.\n\n'
+            'Aucune donnée existante ne sera remplacée ou supprimée.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Ajouter les nouvelles données'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+
+      final result = await ApiClient().postFile(
+        ApiEndpoints.adminDatabaseRestore,
+        bytes,
+        file.name,
+        fields: {'preview_token': previewToken},
+      );
+      final inserted = int.tryParse('${result['inserted']}') ?? 0;
+      final skipped = int.tryParse('${result['skipped']}') ?? 0;
+      if (mounted) {
+        _showMessage(
+          'Restauration terminée : $inserted ajout(s), $skipped élément(s) conservé(s).',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        _showMessage('Impossible de restaurer la base : $error');
+      }
+    } finally {
+      if (mounted) setState(() => _databaseBusy = false);
+    }
+  }
+
+  Future<void> _openDatabaseBackupDirectory() async {
+    try {
+      final directory = await _databaseBackupDirectory();
+      final executable = Platform.isWindows
+          ? 'explorer.exe'
+          : Platform.isMacOS
+          ? 'open'
+          : 'xdg-open';
+      await Process.start(executable, [
+        directory.path,
+      ], mode: ProcessStartMode.detached);
+    } catch (error) {
+      if (mounted) {
+        _showMessage('Impossible d’ouvrir le dossier de sauvegarde : $error');
+      }
+    }
+  }
+
+  Map<String, dynamic> _asMap(dynamic value) =>
+      value is Map ? Map<String, dynamic>.from(value) : {};
+
+  Widget _licenseField(String label) => SizedBox(
+    width: 240,
+    child: InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+      ),
+      child: const Text('Non configuré'),
+    ),
+  );
+
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -232,6 +439,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _headerController.dispose();
     _footerController.dispose();
+    _settingsPasswordController.dispose();
     _transferNameController.dispose();
     super.dispose();
   }
@@ -274,7 +482,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         padding: const EdgeInsets.all(24),
                         child: Center(
                           child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 850),
+                            constraints: const BoxConstraints(maxWidth: 1250),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -847,6 +1055,215 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     ),
                                   ),
                                 ],
+                                if (_selectedCategory == 'security' &&
+                                    AuthState().isAdmin)
+                                  _section(
+                                    title: 'SÉCURITÉ DES PARAMÈTRES',
+                                    subtitle: 'Un mot de passe protège les préférences pour tous les utilisateurs non administrateurs.',
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _settingsPasswordConfigured
+                                              ? 'Protection activée. Saisissez une nouvelle valeur pour la modifier, ou utilisez le bouton ci-dessous pour la désactiver.'
+                                              : 'La protection n’est pas encore activée. Définissez un mot de passe d’au moins 8 caractères.',
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                        const SizedBox(height: 14),
+                                        SizedBox(
+                                          width: 420,
+                                          child: TextField(
+                                            controller:
+                                                _settingsPasswordController,
+                                            obscureText: true,
+                                            enabled: !_savingSettingsPassword,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Nouveau mot de passe',
+                                              border: OutlineInputBorder(),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        FilledButton.icon(
+                                          onPressed: _savingSettingsPassword
+                                              ? null
+                                              : _saveSettingsAccessPassword,
+                                          icon: _savingSettingsPassword
+                                              ? const SizedBox(
+                                                  width: 16,
+                                                  height: 16,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
+                                                )
+                                              : const Icon(Icons.save_outlined),
+                                          label: Text(
+                                            _settingsPasswordConfigured
+                                                ? 'Mettre à jour la protection'
+                                                : 'Activer la protection',
+                                          ),
+                                        ),
+                                        if (_settingsPasswordConfigured) ...[
+                                          const SizedBox(height: 8),
+                                          OutlinedButton.icon(
+                                            onPressed: _savingSettingsPassword
+                                                ? null
+                                                : () =>
+                                                      _saveSettingsAccessPassword(
+                                                        disable: true,
+                                                      ),
+                                            icon: const Icon(
+                                              Icons.lock_open_outlined,
+                                            ),
+                                            label: const Text(
+                                              'Désactiver le mot de passe',
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                if (_selectedCategory == 'database' &&
+                                    AuthState().isAdmin)
+                                  _section(
+                                    title: 'BASE DE DONNÉES EN LIGNE',
+                                    subtitle:
+                                        'Serveur cible : ${ApiEndpoints.serverOrigin}. Les fichiers de sauvegarde sont chiffrés pour ce serveur.',
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Text(
+                                          'La restauration compare les enregistrements : ceux déjà présents ou en conflit restent inchangés. Aucune donnée en ligne ne sera supprimée.',
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                        const SizedBox(height: 16),
+                                        Wrap(
+                                          spacing: 10,
+                                          runSpacing: 10,
+                                          children: [
+                                            FilledButton.icon(
+                                              onPressed: _databaseBusy
+                                                  ? null
+                                                  : _backupDatabase,
+                                              icon: _databaseBusy
+                                                  ? const SizedBox(
+                                                      width: 16,
+                                                      height: 16,
+                                                      child:
+                                                          CircularProgressIndicator(
+                                                            strokeWidth: 2,
+                                                          ),
+                                                    )
+                                                  : const Icon(
+                                                      Icons.backup_outlined,
+                                                    ),
+                                              label: const Text(
+                                                'Sauvegarder la base',
+                                              ),
+                                            ),
+                                            OutlinedButton.icon(
+                                              onPressed: _databaseBusy
+                                                  ? null
+                                                  : _restoreDatabase,
+                                              icon: const Icon(
+                                                Icons.restore_outlined,
+                                              ),
+                                              label: const Text(
+                                                'Restaurer une sauvegarde',
+                                              ),
+                                            ),
+                                            OutlinedButton.icon(
+                                              onPressed:
+                                                  _openDatabaseBackupDirectory,
+                                              icon: const Icon(
+                                                Icons.folder_open_outlined,
+                                              ),
+                                              label: const Text(
+                                                'Ouvrir l’emplacement',
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 12),
+                                        SelectableText(
+                                          'Dossier local : $_databaseBackupDirectoryPath',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (_selectedCategory == 'license' &&
+                                    AuthState().isAdmin)
+                                  _section(
+                                    title: 'LICENCE',
+                                    subtitle: 'Informations de licence — configuration à venir.',
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Wrap(
+                                          spacing: 12,
+                                          runSpacing: 12,
+                                          children: [
+                                            _licenseField('E-mail du Store'),
+                                            _licenseField('Store ID'),
+                                            _licenseField('Licence ID'),
+                                            _licenseField('Clé d’activation'),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 18),
+                                        SingleChildScrollView(
+                                          scrollDirection: Axis.horizontal,
+                                          child: DataTable(
+                                            columns: const [
+                                              DataColumn(
+                                                label: Text('Product ID'),
+                                              ),
+                                              DataColumn(label: Text('Nom')),
+                                              DataColumn(
+                                                label: Text('Licence'),
+                                              ),
+                                              DataColumn(label: Text('Type')),
+                                              DataColumn(label: Text('Valide')),
+                                              DataColumn(label: Text('Droits')),
+                                            ],
+                                            rows: const [
+                                              DataRow(
+                                                cells: [
+                                                  DataCell(Text('—')),
+                                                  DataCell(
+                                                    Text(
+                                                      'Aucune licence configurée',
+                                                    ),
+                                                  ),
+                                                  DataCell(Text('—')),
+                                                  DataCell(Text('—')),
+                                                  DataCell(Text('—')),
+                                                  DataCell(Text('—')),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (_selectedCategory == 'about')
+                                  _section(
+                                    title: 'À PROPOS',
+                                    subtitle: 'Informations sur l’application.',
+                                    child: const Text(
+                                      'Cette section sera complétée ultérieurement.',
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -911,6 +1328,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: 'Fichiers',
             subtitle: 'Réception locale',
             icon: Icons.folder_open_outlined,
+          ),
+          if (AuthState().isAdmin) ...[
+            const SizedBox(height: 6),
+            _categoryTile(
+              theme,
+              id: 'security',
+              label: 'Sécurité',
+              subtitle: 'Accès aux paramètres',
+              icon: Icons.lock_outline,
+            ),
+            const SizedBox(height: 6),
+            _categoryTile(
+              theme,
+              id: 'database',
+              label: 'Base de données',
+              subtitle: 'Sauvegarde et restauration',
+              icon: Icons.storage_outlined,
+            ),
+            const SizedBox(height: 6),
+            _categoryTile(
+              theme,
+              id: 'license',
+              label: 'Licence',
+              subtitle: 'Informations de licence',
+              icon: Icons.key_outlined,
+            ),
+          ],
+          const SizedBox(height: 6),
+          _categoryTile(
+            theme,
+            id: 'about',
+            label: 'À propos',
+            subtitle: 'Informations sur l’application',
+            icon: Icons.info_outline,
           ),
         ],
       ),

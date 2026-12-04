@@ -21,6 +21,8 @@ import '../../../core/utils/receipt_pdf_format.dart';
 import '../../../models/customer.dart';
 import '../../../models/product.dart';
 import '../../admin/presentation/settings_screen.dart';
+import '../../admin/presentation/settings_access_gate.dart';
+import '../../communications/presentation/communications_entry_button.dart';
 import 'file_transfer_workspace.dart';
 import 'widgets/cashier_numeric_keypad.dart';
 
@@ -871,7 +873,15 @@ class _SecretaryWorkspaceScreenState extends State<SecretaryWorkspaceScreen> {
       );
   }
 
-  void _selectView(String view, {Map<String, dynamic>? sessionHistory}) {
+  Future<void> _selectView(
+    String view, {
+    Map<String, dynamic>? sessionHistory,
+  }) async {
+    if (view == 'parametres' && !await SettingsAccessGate.request(context)) {
+      return;
+    }
+    if (!mounted) return;
+    if (view != 'parametres') AuthState().lockSettings();
     _clearUndoHistory();
     _paymentPreviewTimer?.cancel();
     setState(() {
@@ -3124,6 +3134,8 @@ class _SecretaryWorkspaceScreenState extends State<SecretaryWorkspaceScreen> {
             icon: LucideIcons.settings,
           ),
           const Spacer(),
+          const CommunicationsEntryButton(),
+          const SizedBox(width: 8),
           Tooltip(
             message: 'Clôturer la caisse à tout moment. Fermeture automatique après 24 heures.',
             child: Material(
@@ -3413,6 +3425,7 @@ class _SecretaryWorkspaceScreenState extends State<SecretaryWorkspaceScreen> {
         ),
       );
     }
+    if (_view == 'parametres') return _buildLeftPanel();
     return Row(
       children: [
         Expanded(child: _buildLeftPanel()),
@@ -3454,16 +3467,17 @@ class _SecretaryWorkspaceScreenState extends State<SecretaryWorkspaceScreen> {
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          Expanded(
-            child: Text(
-              _viewTitle,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.primary,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
+          if (_view != 'parametres')
+            Expanded(
+              child: Text(
+                _viewTitle,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-          ),
           OutlinedButton.icon(
             onPressed: () => _selectView('caisse'),
             icon: const Icon(LucideIcons.arrowLeft, size: 16),

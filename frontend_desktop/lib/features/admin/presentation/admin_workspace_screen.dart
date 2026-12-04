@@ -16,8 +16,11 @@ import 'settings_screen.dart';
 import 'stock_screen.dart';
 import 'users_screen.dart';
 import '../../secretary/presentation/customers_screen.dart';
-import '../../secretary/presentation/orders_screen.dart';
 import '../../production/presentation/production_workspace_screen.dart';
+import '../../communications/presentation/communications_entry_button.dart';
+import 'admin_production_monitor_screen.dart';
+import 'admin_sales_screen.dart';
+import 'settings_access_gate.dart';
 
 class AdminWorkspaceScreen extends StatefulWidget {
   const AdminWorkspaceScreen({super.key});
@@ -96,9 +99,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
   bool _canOpen(_AdminSection section) {
     final auth = AuthState();
     if (section.id == 'users') return auth.isAdmin;
-    if (section.id == 'settings' && auth.currentUser?.role == 'production') {
-      return true;
-    }
+    if (section.id == 'settings') return auth.currentUser != null;
     final module = switch (section.id) {
       'dashboard' => 'dashboard',
       'documents' => 'sales',
@@ -136,8 +137,9 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
     return _sections.where(_canOpen).toList();
   }
 
-  void _selectSection(String section) {
+  Future<void> _selectSection(String section) async {
     if (section == 'profile') {
+      AuthState().lockSettings();
       setState(() {
         _section = section;
         _contentVersion++;
@@ -145,6 +147,11 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
       return;
     }
     if (!_availableSections.any((item) => item.id == section)) return;
+    final auth = AuthState();
+    if (section == 'settings' && !await SettingsAccessGate.request(context)) {
+      return;
+    }
+    if (section != 'settings') auth.lockSettings();
     setState(() {
       _section = section;
       _contentVersion++;
@@ -158,7 +165,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
       case 'users':
         return const UsersScreen();
       case 'documents':
-        return const OrdersScreen();
+        return const AdminSalesScreen();
       case 'catalog':
         return const CatalogScreen();
       case 'stock':
@@ -168,7 +175,9 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
       case 'customers':
         return const CustomersScreen();
       case 'production':
-        return const ProductionWorkspaceScreen();
+        return AuthState().currentUser?.role == 'admin'
+            ? const AdminProductionMonitorScreen()
+            : const ProductionWorkspaceScreen();
       case 'accounting-dashboard':
         return const AccountingDashboardScreen();
       case 'cash-flows':
@@ -329,6 +338,7 @@ class _AdminWorkspaceScreenState extends State<AdminWorkspaceScreen> {
               onPressed: () => _selectSection(section.id),
             ),
           const Spacer(),
+          const CommunicationsEntryButton(),
           PopupMenuButton<void>(
             tooltip: 'Notifications',
             itemBuilder: (context) => const [

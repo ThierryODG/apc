@@ -7,5 +7,6 @@ Route::middleware(['auth:sanctum', 'role:production,admin', 'fiscal.active'])
     ->group(function () {
         Route::get('/orders', [OrderController::class, 'index']);
         Route::get('/orders/{order}', [OrderController::class, 'show']);
+        Route::patch('/orders/{order}/archive', [OrderController::class, 'archive']);
         Route::patch('/orders/{order}/workflow', [OrderController::class, 'updateWorkflow']);
     });

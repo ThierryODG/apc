@@ -34,6 +34,8 @@ class Order extends Model
         'notes',
         'production_status',
         'production_assigned_to_user_id',
+        'production_assigned_at',
+        'production_archived_at',
     ];
 
     protected function casts(): array
@@ -49,6 +51,8 @@ class Order extends Model
             'due_amount' => 'decimal:2',
             'refunded_amount' => 'decimal:2',
             'cancelled_at' => 'datetime',
+            'production_assigned_at' => 'datetime',
+            'production_archived_at' => 'datetime',
         ];
     }
 

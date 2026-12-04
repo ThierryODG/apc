@@ -35,6 +35,10 @@ class Company extends Model
         'payment_methods',
     ];
 
+    protected $hidden = [
+        'settings_access_password_hash',
+    ];
+
     protected function casts(): array
     {
         return [

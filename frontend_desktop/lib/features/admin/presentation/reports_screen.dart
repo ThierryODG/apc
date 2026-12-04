@@ -720,36 +720,46 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: _ReportType.values.map((type) {
-                            final selected = type == _selectedReport;
-                            return ChoiceChip(
-                              label: Text(_reportNames[type]!),
-                              selected: selected,
-                              onSelected: (_) =>
-                                  setState(() => _selectedReport = type),
-                              selectedColor: AppColors.bleu.withValues(
-                                alpha: 0.13,
-                              ),
-                              labelStyle: TextStyle(
-                                color: selected
-                                    ? AppColors.bleu
-                                    : AppColors.texte,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                fontSize: 11,
-                              ),
-                              side: BorderSide(
-                                color: selected
-                                    ? AppColors.bleu
-                                    : AppColors.bord,
-                              ),
-                              showCheckmark: false,
-                            );
-                          }).toList(),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: _ReportType.values.map((type) {
+                              final selected = type == _selectedReport;
+                              return InkWell(
+                                onTap: () =>
+                                    setState(() => _selectedReport = type),
+                                child: Container(
+                                  height: 40,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 13,
+                                  ),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      bottom: BorderSide(
+                                        color: selected
+                                            ? AppColors.bleu
+                                            : Colors.transparent,
+                                        width: 2,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    _reportNames[type]!,
+                                    style: TextStyle(
+                                      color: selected
+                                          ? AppColors.bleu
+                                          : AppColors.gris,
+                                      fontWeight: selected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -782,7 +792,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
                   child: Row(
                     children: [
                       Text(
@@ -805,14 +815,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   ),
                 ),
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(22),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _buildMetricCards(),
-                        const SizedBox(height: 20),
-                        _buildReportBody(),
+                        const SizedBox(height: 14),
+                        Expanded(child: _buildReportBody()),
                       ],
                     ),
                   ),
@@ -904,78 +914,95 @@ class _ReportsScreenState extends State<ReportsScreen> {
         final statuses = Map<String, dynamic>.from(
           _report['order_statuses'] as Map? ?? {},
         );
-        return Column(
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _ReportTable(
-              title: 'État des commandes',
-              subtitle: 'Toutes les commandes de l’exercice, y compris les annulations.',
-              headers: const ['Statut', 'Nombre de commandes'],
-              rows: statuses.entries
-                  .map(
-                    (entry) => [_orderStatusLabel(entry.key), '${entry.value}'],
-                  )
-                  .toList(),
+            Expanded(
+              flex: 1,
+              child: _ReportTable(
+                title: 'État des commandes',
+                subtitle: 'Toutes les commandes de l’exercice, y compris les annulations.',
+                headers: const ['Statut', 'Nombre'],
+                rows: statuses.entries
+                    .map(
+                      (entry) => [
+                        _orderStatusLabel(entry.key),
+                        '${entry.value}',
+                      ],
+                    )
+                    .toList(),
+              ),
             ),
-            const SizedBox(height: 16),
-            _ReportTable(
-              title: 'Principaux clients',
-              subtitle: 'Classement selon le montant des commandes validées.',
-              headers: const ['Client', 'Commandes', 'Ventes', 'Reste à payer'],
-              rows: _topCustomers
-                  .map(
-                    (customer) => [
-                      '${customer['name']}',
-                      '${customer['orders_count'] ?? 0}',
-                      _formatAmount(customer['sales_total']),
-                      _formatAmount(customer['due_total']),
-                    ],
-                  )
-                  .toList(),
+            const SizedBox(width: 14),
+            Expanded(
+              flex: 2,
+              child: _ReportTable(
+                title: 'Principaux clients',
+                subtitle: 'Classement selon le montant des commandes validées.',
+                headers: const [
+                  'Client',
+                  'Commandes',
+                  'Ventes',
+                  'Reste à payer',
+                ],
+                rows: _topCustomers
+                    .map(
+                      (customer) => [
+                        '${customer['name']}',
+                        '${customer['orders_count'] ?? 0}',
+                        _formatAmount(customer['sales_total']),
+                        _formatAmount(customer['due_total']),
+                      ],
+                    )
+                    .toList(),
+              ),
             ),
           ],
         );
       case _ReportType.treasury:
-        return Column(
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _ReportTable(
-              title: 'Mouvements mensuels de trésorerie',
-              subtitle: 'Totaux calculés à partir du journal de trésorerie.',
-              headers: const [
-                'Mois',
-                'Encaissements',
-                'Décaissements',
-                'Solde net',
-              ],
-              rows: _monthly.map((month) {
-                final net =
-                    (double.tryParse('${month['cash_in']}') ?? 0) -
-                    (double.tryParse('${month['cash_out']}') ?? 0);
-                return [
-                  '${month['label']}',
-                  _formatAmount(month['cash_in']),
-                  _formatAmount(month['cash_out']),
-                  _formatAmount(net),
-                ];
-              }).toList(),
+            Expanded(
+              child: _ReportTable(
+                title: 'Mouvements mensuels de trésorerie',
+                subtitle: 'Totaux calculés à partir du journal de trésorerie.',
+                headers: const [
+                  'Mois',
+                  'Encaissements',
+                  'Décaissements',
+                  'Solde net',
+                ],
+                rows: _monthly.map((month) {
+                  final net =
+                      (double.tryParse('${month['cash_in']}') ?? 0) -
+                      (double.tryParse('${month['cash_out']}') ?? 0);
+                  return [
+                    '${month['label']}',
+                    _formatAmount(month['cash_in']),
+                    _formatAmount(month['cash_out']),
+                    _formatAmount(net),
+                  ];
+                }).toList(),
+              ),
             ),
-            const SizedBox(height: 16),
-            _ReportTable(
-              title: 'Encaissements par mode de paiement',
-              subtitle: 'Montants associés aux paiements clients enregistrés.',
-              headers: const [
-                'Mode de paiement',
-                'Nombre de règlements',
-                'Montant reçu',
-              ],
-              rows: _paymentMethods
-                  .map(
-                    (method) => [
-                      _paymentMethodLabel(method['method']?.toString()),
-                      '${method['payments_count'] ?? 0}',
-                      _formatAmount(method['amount_total']),
-                    ],
-                  )
-                  .toList(),
+            const SizedBox(width: 14),
+            Expanded(
+              child: _ReportTable(
+                title: 'Encaissements par mode de paiement',
+                subtitle:
+                    'Montants associés aux paiements clients enregistrés.',
+                headers: const ['Mode de paiement', 'Nombre', 'Montant reçu'],
+                rows: _paymentMethods
+                    .map(
+                      (method) => [
+                        _paymentMethodLabel(method['method']?.toString()),
+                        '${method['payments_count'] ?? 0}',
+                        _formatAmount(method['amount_total']),
+                      ],
+                    )
+                    .toList(),
+              ),
             ),
           ],
         );
@@ -1120,49 +1147,86 @@ class _ReportTable extends StatelessWidget {
             ],
           ),
         ),
+        Container(
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: const BoxDecoration(
+            color: Color(0xFFF4F6F8),
+            border: Border(
+              top: BorderSide(color: AppColors.bord),
+              bottom: BorderSide(color: AppColors.bord),
+            ),
+          ),
+          child: Row(
+            children: headers
+                .map(
+                  (header) => Expanded(
+                    child: Text(
+                      header,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.gris,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ),
         if (rows.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              emptyMessage,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.gris, fontSize: 11),
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  emptyMessage,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.gris, fontSize: 11),
+                ),
+              ),
             ),
           )
         else
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              headingRowColor: WidgetStateProperty.all(const Color(0xFFF4F6F8)),
-              horizontalMargin: 16,
-              columnSpacing: 26,
-              headingTextStyle: const TextStyle(
-                color: AppColors.gris,
-                fontSize: 9,
-                fontWeight: FontWeight.w800,
-              ),
-              dataTextStyle: const TextStyle(
-                color: AppColors.texte,
-                fontSize: 10,
-              ),
-              columns: headers
-                  .map((header) => DataColumn(label: Text(header)))
-                  .toList(),
-              rows: rows.map((row) {
-                return DataRow(
-                  cells: List.generate(
-                    headers.length,
-                    (index) => DataCell(
-                      Text(
-                        index < row.length ? row[index] : '',
-                        style: index == row.length - 1
-                            ? const TextStyle(fontWeight: FontWeight.w700)
-                            : null,
+          Expanded(
+            child: ListView.separated(
+              itemCount: rows.length,
+              separatorBuilder: (context, index) =>
+                  const Divider(height: 1, color: AppColors.bord),
+              itemBuilder: (context, rowIndex) {
+                final row = rows[rowIndex];
+                return Container(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  color: rowIndex.isEven
+                      ? Colors.white
+                      : const Color(0xFFFAFBFC),
+                  child: Row(
+                    children: List.generate(
+                      headers.length,
+                      (index) => Expanded(
+                        child: Text(
+                          index < row.length ? row[index] : '',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.texte,
+                            fontSize: 10,
+                            fontWeight: index == row.length - 1
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 );
-              }).toList(),
+              },
             ),
           ),
       ],

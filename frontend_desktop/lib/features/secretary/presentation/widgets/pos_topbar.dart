@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/state/auth_state.dart';
+import '../../../communications/presentation/communications_entry_button.dart';
 
 class PosTopbar extends StatelessWidget {
   const PosTopbar({super.key});
@@ -26,6 +27,7 @@ class PosTopbar extends StatelessWidget {
       child: Row(
         children: [
           const Spacer(),
+          const CommunicationsEntryButton(),
           CircleAvatar(
             radius: 14,
             backgroundColor: const Color(0xFF1E6FD9),

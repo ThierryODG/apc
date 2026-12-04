@@ -1,8 +1,16 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/state/app_preferences.dart';
 import '../../shared/pagination_controls.dart';
 
 class OrdersScreen extends StatefulWidget {
@@ -25,6 +33,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   ];
 
   final _searchController = TextEditingController();
+  Timer? _searchDebounce;
   List<Map<String, dynamic>> _orders = [];
   Map<String, dynamic>? _selectedOrder;
   String _statusFilter = 'all';
@@ -34,6 +43,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
   int _page = 1;
   int _lastPage = 1;
   int _totalOrders = 0;
+  int _loadRequestId = 0;
+  bool _printingTicket = false;
 
   @override
   void initState() {
@@ -43,11 +54,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
   Future<void> _load({int? page}) async {
+    final requestId = ++_loadRequestId;
     final requestedPage = page ?? _page;
     setState(() {
       _loading = true;
@@ -66,7 +79,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       );
       final pageData = response['orders'];
       final list = ApiClient.extractList(response, 'orders');
-      if (!mounted) return;
+      if (!mounted || requestId != _loadRequestId) return;
       setState(() {
         _orders = list.cast<Map<String, dynamic>>();
         _page = pageData is Map
@@ -85,12 +98,25 @@ class _OrdersScreenState extends State<OrdersScreen> {
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestId != _loadRequestId) return;
       setState(() {
         _error = error.toString();
         _loading = false;
       });
     }
+  }
+
+  void _onSearchChanged(String _) {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _load(page: 1);
+    });
+  }
+
+  void _searchNow() {
+    _searchDebounce?.cancel();
+    _load(page: 1);
   }
 
   Future<void> _selectOrder(Map<String, dynamic> order) async {
@@ -151,6 +177,278 @@ class _OrdersScreenState extends State<OrdersScreen> {
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
+  PdfPageFormat _receiptPageFormat(String size) => switch (size) {
+    '58mm' => PdfPageFormat.roll57,
+    'a5' => PdfPageFormat.a5,
+    'a4' => PdfPageFormat.a4,
+    _ => PdfPageFormat.roll80,
+  };
+
+  Map<String, dynamic> _asMap(dynamic value) =>
+      value is Map ? Map<String, dynamic>.from(value) : {};
+
+  double _number(dynamic value) => double.tryParse('$value') ?? 0;
+
+  Future<Uint8List> _buildReceiptPdf(
+    Map<String, dynamic> receipt,
+    PdfPageFormat format,
+    PrintPreferences settings,
+  ) async {
+    final header = _asMap(receipt['header']);
+    final ticket = _asMap(receipt['ticket']);
+    final customer = _asMap(receipt['customer']);
+    final totals = _asMap(receipt['totals']);
+    final footer = _asMap(receipt['footer']);
+    final items = (receipt['items'] as List? ?? const []).map(_asMap).toList();
+    final payments = (receipt['payments'] as List? ?? const [])
+        .map(_asMap)
+        .toList();
+    final logoPath = settings.logoPath;
+    pw.Widget? logo;
+    if (logoPath != null) {
+      final logoFile = File(logoPath);
+      if (!await logoFile.exists()) {
+        throw StateError(
+          'Le fichier du logo est introuvable. Choisissez-le à nouveau dans les paramètres.',
+        );
+      }
+      logo = pw.Center(
+        child: pw.Container(
+          width: settings.logoWidthMm * PdfPageFormat.mm,
+          height: 24 * PdfPageFormat.mm,
+          alignment: pw.Alignment.center,
+          child: pw.Image(
+            pw.MemoryImage(await logoFile.readAsBytes()),
+            fit: pw.BoxFit.contain,
+          ),
+        ),
+      );
+    }
+
+    String money(dynamic value) => _formatAmount(value);
+    pw.Widget totalLine(String label, dynamic amount, {bool bold = false}) =>
+        pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(vertical: 2),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                label,
+                style: pw.TextStyle(
+                  fontSize: bold ? 10 : 8,
+                  fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                ),
+              ),
+              pw.Text(
+                money(amount),
+                style: pw.TextStyle(
+                  fontSize: bold ? 10 : 8,
+                  fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                ),
+              ),
+            ],
+          ),
+        );
+
+    final document = pw.Document();
+    for (var copy = 0; copy < settings.copies; copy++) {
+      document.addPage(
+        pw.MultiPage(
+          pageFormat: format,
+          margin: const pw.EdgeInsets.all(6),
+          build: (_) => [
+            ?logo,
+            pw.Center(
+              child: pw.Text(
+                header['company_name']?.toString() ??
+                    'Africa Print Communication',
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(
+                  fontSize: 13,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+            ),
+            if ((settings.headerText ?? header['custom_header']?.toString())
+                    ?.trim()
+                    .isNotEmpty ==
+                true)
+              pw.Center(
+                child: pw.Text(
+                  settings.headerText ?? header['custom_header'].toString(),
+                  textAlign: pw.TextAlign.center,
+                  style: const pw.TextStyle(fontSize: 8),
+                ),
+              ),
+            if (header['address'] != null)
+              pw.Center(
+                child: pw.Text(
+                  '${header['address']} ${header['city'] ?? ''}',
+                  textAlign: pw.TextAlign.center,
+                  style: const pw.TextStyle(fontSize: 8),
+                ),
+              ),
+            if (header['phones'] is Iterable &&
+                (header['phones'] as Iterable).isNotEmpty)
+              pw.Center(
+                child: pw.Text(
+                  (header['phones'] as Iterable).join(' • '),
+                  textAlign: pw.TextAlign.center,
+                  style: const pw.TextStyle(fontSize: 8),
+                ),
+              ),
+            pw.SizedBox(height: 8),
+            pw.Divider(),
+            pw.Text('Ticket : ${ticket['order_number'] ?? '—'}'),
+            pw.Text('Date : ${ticket['date'] ?? '—'}'),
+            pw.Text('Caissier : ${ticket['cashier'] ?? '—'}'),
+            if (ticket['status'] == 'cancelled')
+              pw.Center(
+                child: pw.Text(
+                  'VENTE ANNULÉE',
+                  style: pw.TextStyle(
+                    color: PdfColors.red,
+                    fontSize: 12,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+              ),
+            pw.Text('Client : ${customer['name'] ?? 'Client Comptoir'}'),
+            pw.SizedBox(height: 8),
+            pw.Divider(),
+            for (final item in items)
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(vertical: 3),
+                child: pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Expanded(
+                      child: pw.Text(
+                        '${item['quantity'] ?? 1} x ${item['designation'] ?? 'Article'}',
+                        style: const pw.TextStyle(fontSize: 8),
+                      ),
+                    ),
+                    pw.Text(
+                      money(item['total']),
+                      style: const pw.TextStyle(fontSize: 8),
+                    ),
+                  ],
+                ),
+              ),
+            pw.Divider(),
+            totalLine('Sous-total', totals['subtotal']),
+            if (_number(totals['discount']) > 0)
+              totalLine('Remise', totals['discount']),
+            if (_number(totals['tax']) > 0) totalLine('TVA', totals['tax']),
+            totalLine('TOTAL', totals['total_amount'], bold: true),
+            totalLine('Payé', totals['paid_amount']),
+            if (_number(totals['refunded_amount']) > 0)
+              totalLine('Remboursé', totals['refunded_amount']),
+            totalLine('Reste à payer', totals['due_amount']),
+            if (payments.isNotEmpty) ...[
+              pw.SizedBox(height: 6),
+              pw.Divider(),
+              for (final payment in payments)
+                pw.Text(
+                  '${payment['method'] ?? 'Paiement'} : ${money(payment['amount'])}',
+                  style: const pw.TextStyle(fontSize: 8),
+                ),
+            ],
+            if ((settings.footerText ?? footer['message']?.toString())
+                    ?.trim()
+                    .isNotEmpty ==
+                true)
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(top: 10),
+                child: pw.Center(
+                  child: pw.Text(
+                    settings.footerText ?? footer['message'].toString(),
+                    textAlign: pw.TextAlign.center,
+                    style: const pw.TextStyle(fontSize: 8),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+    return document.save();
+  }
+
+  Future<void> _printSelectedOrder() async {
+    final order = _selectedOrder;
+    if (order == null || _printingTicket) return;
+    final orderId = int.tryParse(order['id']?.toString() ?? '');
+    if (orderId == null) {
+      _showMessage('Cette vente ne possède pas un identifiant valide.');
+      return;
+    }
+
+    setState(() => _printingTicket = true);
+    try {
+      final response = await ApiClient().get(
+        ApiEndpoints.secretaryReceipt(orderId),
+      );
+      final receipt = _asMap(response['receipt']);
+      if (receipt.isEmpty) {
+        throw StateError('Le ticket de cette vente est introuvable.');
+      }
+
+      final settings = await AppPreferences.loadPrintPreferences();
+      final printers = await Printing.listPrinters();
+      final Printer printer;
+      if (settings.printerUrl != null) {
+        final configuredPrinter = printers
+            .where(
+              (item) => item.url == settings.printerUrl && item.isAvailable,
+            )
+            .firstOrNull;
+        if (configuredPrinter == null) {
+          throw StateError(
+            'L’imprimante sélectionnée est introuvable. Vérifiez les paramètres.',
+          );
+        }
+        printer = configuredPrinter;
+      } else {
+        final defaultPrinter = printers.where((item) {
+          final identifier = '${item.name} ${item.model}'
+              .toLowerCase()
+              .replaceAll(RegExp(r'[^a-z0-9]'), '');
+          return item.isAvailable && identifier.contains('xp80');
+        }).firstOrNull;
+        if (defaultPrinter == null) {
+          throw StateError(
+            'Sélectionnez l’imprimante Xprinter XP-80 dans Paramètres > Impression.',
+          );
+        }
+        printer = defaultPrinter;
+      }
+
+      final ticketNumber =
+          _asMap(receipt['ticket'])['order_number']?.toString() ??
+          'Vente-$orderId';
+      final printed = await Printing.directPrintPdf(
+        printer: printer,
+        name: ticketNumber,
+        format: _receiptPageFormat(settings.paperSize),
+        usePrinterSettings: true,
+        onLayout: (format) => _buildReceiptPdf(receipt, format, settings),
+      );
+      if (!printed) {
+        throw StateError(
+          'L’imprimante ${printer.name} n’a pas accepté le ticket.',
+        );
+      }
+      if (mounted) _showMessage('Ticket envoyé à ${printer.name}.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage('Impossible d’imprimer le ticket : $error');
+      }
+    } finally {
+      if (mounted) setState(() => _printingTicket = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -179,20 +477,27 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 height: 36,
                 child: TextField(
                   controller: _searchController,
-                  onSubmitted: (_) => _load(page: 1),
-                  decoration: const InputDecoration(
+                  onChanged: _onSearchChanged,
+                  onSubmitted: (_) => _searchNow(),
+                  decoration: InputDecoration(
                     hintText: 'N° de vente ou client',
-                    prefixIcon: Icon(Icons.search, size: 18),
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    suffixIcon: _searchController.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Effacer la recherche',
+                            onPressed: () {
+                              _searchController.clear();
+                              _searchDebounce?.cancel();
+                              setState(() {});
+                              _load(page: 1);
+                            },
+                            icon: const Icon(Icons.close, size: 18),
+                          ),
                     isDense: true,
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              IconButton(
-                tooltip: 'Rechercher',
-                onPressed: () => _load(page: 1),
-                icon: const Icon(Icons.search),
               ),
               IconButton(
                 tooltip: 'Actualiser',
@@ -214,24 +519,62 @@ class _OrdersScreenState extends State<OrdersScreen> {
               const Icon(Icons.filter_list, size: 17, color: AppColors.gris),
               const SizedBox(width: 8),
               Expanded(
-                child: ListView(
+                child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  children: _statuses.map((status) {
-                    final selected = _statusFilter == status.$1;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text(status.$2),
-                        selected: selected,
-                        onSelected: (_) {
+                  child: Row(
+                    children: _statuses.map((status) {
+                      final selected = _statusFilter == status.$1;
+                      return InkWell(
+                        onTap: () {
+                          if (selected) return;
                           setState(() => _statusFilter = status.$1);
                           _load(page: 1);
                         },
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    );
-                  }).toList(),
+                        child: Container(
+                          height: 42,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                color: selected
+                                    ? Theme.of(context).colorScheme.primary
+                                    : Colors.transparent,
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            status.$2,
+                            style: TextStyle(
+                              color: selected
+                                  ? Theme.of(context).colorScheme.primary
+                                  : AppColors.gris,
+                              fontSize: 12,
+                              fontWeight: selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
                 ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'Imprimer le ticket de vente sélectionné',
+                onPressed: _selectedOrder == null || _printingTicket
+                    ? null
+                    : _printSelectedOrder,
+                icon: _printingTicket
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.print_outlined),
               ),
             ],
           ),

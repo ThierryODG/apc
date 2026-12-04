@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\FiscalYear;
 use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Product;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\CompanySeeder;
@@ -51,11 +53,13 @@ class ProductionWorkflowTest extends TestCase
         );
 
         $order = $this->createOrder('PROD-NEW-001');
+        $this->createOrder('PROD-SECRETARY-PENDING-001', 'draft');
 
         $this->actingAs($this->productionUser)
             ->getJson('/api/production/orders')
             ->assertOk()
             ->assertJsonPath('summary.new', 1)
+            ->assertJsonPath('summary.waiting', 1)
             ->assertJsonPath('orders.data.0.order_number', $order->order_number)
             ->assertJsonPath('orders.data.0.production_status', 'new');
     }
@@ -128,6 +132,187 @@ class ProductionWorkflowTest extends TestCase
             ->assertStatus(409);
     }
 
+    public function test_queue_separates_available_work_and_today_assignments(): void
+    {
+        $availableOrder = $this->createOrder('PROD-AVAILABLE-001');
+        $availableOrder->update(['order_date' => now()->subDay()]);
+        $myOrder = $this->createOrder('PROD-MINE-001');
+        $myOrder->update([
+            'production_assigned_to_user_id' => $this->productionUser->id,
+            'production_assigned_at' => now(),
+        ]);
+        $myInProgressOrder = $this->createOrder('PROD-MY-PROGRESS-001');
+        $myInProgressOrder->update([
+            'production_status' => 'in_progress',
+            'production_assigned_to_user_id' => $this->productionUser->id,
+            'production_assigned_at' => now(),
+        ]);
+        $yesterdayOrder = $this->createOrder('PROD-YESTERDAY-001');
+        $yesterdayOrder->update([
+            'order_date' => now(),
+            'production_assigned_to_user_id' => $this->productionUser->id,
+            'production_assigned_at' => now()->subDay(),
+        ]);
+        $yesterdayCompletedOrder = $this->createOrder('PROD-YESTERDAY-COMPLETED-001');
+        $yesterdayCompletedOrder->update([
+            'production_status' => 'completed',
+            'production_assigned_to_user_id' => $this->productionUser->id,
+            'production_assigned_at' => now()->subDay(),
+        ]);
+        $otherOperator = User::create([
+            'name' => 'Second agent atelier',
+            'email' => 'atelier-private@example.com',
+            'password' => Hash::make('test-password'),
+            'role' => 'production',
+            'is_active' => true,
+        ]);
+        $otherOrder = $this->createOrder('PROD-PRIVATE-001');
+        $otherOrder->update([
+            'production_assigned_to_user_id' => $otherOperator->id,
+            'production_assigned_at' => now(),
+        ]);
+        $otherInProgressOrder = $this->createOrder('PROD-PRIVATE-PROGRESS-001');
+        $otherInProgressOrder->update([
+            'production_status' => 'in_progress',
+            'production_assigned_to_user_id' => $otherOperator->id,
+            'production_assigned_at' => now(),
+        ]);
+
+        $this->actingAs($this->productionUser)
+            ->getJson('/api/production/orders?queue=available')
+            ->assertOk()
+            ->assertJsonCount(2, 'orders.data')
+            ->assertJsonPath('summary.new', 3)
+            ->assertJsonPath('summary.in_progress', 1)
+            ->assertJsonPath('orders.data.0.id', $yesterdayOrder->id)
+            ->assertJsonPath('orders.data.1.id', $availableOrder->id)
+            ->assertJsonMissing(['order_number' => $myOrder->order_number])
+            ->assertJsonMissing(['order_number' => $otherOrder->order_number]);
+
+        $this->actingAs($this->productionUser)
+            ->getJson('/api/production/orders?queue=mine')
+            ->assertOk()
+            ->assertJsonCount(2, 'orders.data')
+            ->assertJsonPath('summary.new', 3)
+            ->assertJsonPath('summary.in_progress', 1)
+            ->assertJsonPath('orders.data.0.id', $myInProgressOrder->id)
+            ->assertJsonPath('orders.data.1.id', $myOrder->id)
+            ->assertJsonMissing(['order_number' => $availableOrder->order_number])
+            ->assertJsonMissing(['order_number' => $otherOrder->order_number])
+            ->assertJsonMissing(['order_number' => $yesterdayOrder->order_number])
+            ->assertJsonMissing([
+                'order_number' => $yesterdayCompletedOrder->order_number,
+            ]);
+
+        $this->actingAs($this->productionUser)
+            ->getJson('/api/production/orders?queue=completed')
+            ->assertOk()
+            ->assertJsonCount(0, 'orders.data')
+            ->assertJsonPath('summary.new', 3)
+            ->assertJsonPath('summary.in_progress', 1)
+            ->assertJsonPath('summary.completed', 0);
+
+        $this->actingAs($this->productionUser)
+            ->getJson("/api/production/orders/{$otherOrder->id}")
+            ->assertNotFound();
+
+        $this->actingAs($otherOperator)
+            ->getJson('/api/production/orders?queue=mine')
+            ->assertOk()
+            ->assertJsonPath('summary.in_progress', 1)
+            ->assertJsonCount(2, 'orders.data')
+            ->assertJsonPath('orders.data.0.id', $otherInProgressOrder->id)
+            ->assertJsonPath('orders.data.1.id', $otherOrder->id);
+
+        $this->actingAs($otherOperator)
+            ->patchJson("/api/production/orders/{$yesterdayOrder->id}/workflow", [
+                'status' => 'in_progress',
+            ])
+            ->assertOk()
+            ->assertJsonPath(
+                'order.production_assignee.id',
+                $otherOperator->id,
+            );
+    }
+
+    public function test_owner_can_archive_completed_work_without_deleting_it(): void
+    {
+        $order = $this->createOrder('PROD-ARCHIVE-001');
+        $order->update([
+            'production_status' => 'completed',
+            'production_assigned_to_user_id' => $this->productionUser->id,
+            'production_assigned_at' => now(),
+        ]);
+
+        $this->actingAs($this->productionUser)
+            ->getJson('/api/production/orders?queue=completed')
+            ->assertOk()
+            ->assertJsonCount(1, 'orders.data')
+            ->assertJsonPath('orders.data.0.id', $order->id);
+
+        $this->actingAs($this->productionUser)
+            ->patchJson("/api/production/orders/{$order->id}/archive")
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->assertNotNull($order->fresh()->production_archived_at);
+        $this->actingAs($this->productionUser)
+            ->getJson('/api/production/orders?queue=mine')
+            ->assertOk()
+            ->assertJsonMissing(['order_number' => $order->order_number]);
+    }
+
+    public function test_user_cannot_archive_incomplete_or_another_users_work(): void
+    {
+        $incompleteOrder = $this->createOrder('PROD-ARCHIVE-INCOMPLETE-001');
+        $incompleteOrder->update([
+            'production_assigned_to_user_id' => $this->productionUser->id,
+            'production_assigned_at' => now(),
+        ]);
+        $otherOperator = User::create([
+            'name' => 'Archive owner',
+            'email' => 'archive-owner@example.com',
+            'password' => Hash::make('test-password'),
+            'role' => 'production',
+            'is_active' => true,
+        ]);
+        $otherOrder = $this->createOrder('PROD-ARCHIVE-OTHER-001');
+        $otherOrder->update([
+            'production_status' => 'completed',
+            'production_assigned_to_user_id' => $otherOperator->id,
+            'production_assigned_at' => now(),
+        ]);
+
+        $this->actingAs($this->productionUser)
+            ->patchJson("/api/production/orders/{$incompleteOrder->id}/archive")
+            ->assertStatus(409);
+
+        $this->actingAs($this->productionUser)
+            ->patchJson("/api/production/orders/{$otherOrder->id}/archive")
+            ->assertNotFound();
+    }
+
+    public function test_queue_search_and_service_label_use_the_catalog_product_name(): void
+    {
+        $order = $this->createOrder('PROD-CATALOG-001');
+        $product = Product::create([
+            'code' => 'PROD-CATALOG-001',
+            'name' => 'Carte de visite premium',
+        ]);
+        OrderItem::create([
+            'order_id' => $order->id,
+            'product_id' => $product->id,
+            'designation' => 'Impression personnalisée',
+        ]);
+
+        $this->actingAs($this->productionUser)
+            ->getJson('/api/production/orders?queue=available&search=Carte')
+            ->assertOk()
+            ->assertJsonCount(1, 'orders.data')
+            ->assertJsonPath('orders.data.0.id', $order->id)
+            ->assertJsonPath('orders.data.0.services.0', 'Carte de visite premium');
+    }
+
     public function test_non_production_user_cannot_access_production_queue(): void
     {
         $this->actingAs($this->secretary)
@@ -138,10 +323,14 @@ class ProductionWorkflowTest extends TestCase
     public function test_delivered_completed_orders_are_read_only_in_the_production_history(): void
     {
         $order = $this->createOrder('PROD-DELIVERED-001', 'delivered');
-        $order->update(['production_status' => 'completed']);
+        $order->update([
+            'production_status' => 'completed',
+            'production_assigned_to_user_id' => $this->productionUser->id,
+            'production_assigned_at' => now(),
+        ]);
 
         $this->actingAs($this->productionUser)
-            ->getJson('/api/production/orders?status=completed')
+            ->getJson('/api/production/orders?queue=completed')
             ->assertOk()
             ->assertJsonPath('summary.completed', 1)
             ->assertJsonPath('orders.data.0.order_number', $order->order_number);

@@ -2,12 +2,16 @@
 
 use App\Http\Controllers\Admin\CompanyController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\DatabaseBackupController;
 use App\Http\Controllers\Admin\FiscalYearController;
 use App\Http\Controllers\Admin\ProductCatalogController;
+use App\Http\Controllers\Admin\ProductionMonitorController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\RoleController;
+use App\Http\Controllers\Admin\SalesController;
 use App\Http\Controllers\Admin\StockController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\SettingsAccessController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -18,10 +22,24 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
+    Route::get('/database/backup', [DatabaseBackupController::class, 'download']);
+    Route::post('/database/restore/preview', [
+        DatabaseBackupController::class,
+        'previewRestore',
+    ]);
+    Route::post('/database/restore', [DatabaseBackupController::class, 'restore']);
+    Route::get('/settings/access-password', [SettingsAccessController::class, 'show']);
+    Route::put('/settings/access-password', [SettingsAccessController::class, 'update']);
+
     // Dashboard Direction / Administration
     Route::get('/dashboard', [DashboardController::class, 'index']);
     Route::get('/reports', [ReportController::class, 'index']);
     Route::get('/daily-registers', [ReportController::class, 'dailyRegisters']);
+    Route::middleware('fiscal.active')->group(function () {
+        Route::get('/sales', [SalesController::class, 'index']);
+        Route::get('/sales/{order}/ticket', [SalesController::class, 'ticket']);
+        Route::get('/production/monitor', [ProductionMonitorController::class, 'index']);
+    });
 
     // Paramètres de l'entreprise (Nom, IFU, RCCM, Contacts, Logo, Pied de page reçu)
     Route::get('/company', [CompanyController::class, 'show']);

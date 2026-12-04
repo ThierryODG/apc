@@ -18,31 +18,33 @@ class ProductionWorkspaceScreen extends StatefulWidget {
 }
 
 class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
-  static const _refreshInterval = Duration(seconds: 30);
-  static const _pageSize = 30;
-  static const _filters = <(String, String)>[
-    ('all', 'Toutes'),
-    ('new', 'Nouvelles'),
-    ('in_progress', 'En cours'),
-    ('waiting', 'En attente'),
+  static const _refreshInterval = Duration(seconds: 10);
+  static const _pageSize = 6;
+  static const _queues = <(String, String)>[
+    ('available', 'File d’attente'),
+    ('mine', 'Mes travaux'),
     ('completed', 'Terminées'),
   ];
 
   final _searchController = TextEditingController();
   final _commentController = TextEditingController();
   Timer? _refreshTimer;
+  Timer? _searchDebounce;
   Map<String, int> _summary = const {};
   List<Map<String, dynamic>> _orders = const [];
   Map<String, dynamic>? _selectedOrder;
-  String _statusFilter = 'all';
+  String _queueFilter = 'available';
   int _page = 1;
   int _lastPage = 1;
   int _totalOrders = 0;
   bool _loading = true;
+  bool _listLoading = false;
   bool _detailLoading = false;
   bool _saving = false;
+  int? _archivingOrderId;
   bool _refreshInFlight = false;
   bool _reloadRequested = false;
+  bool _queuedListLoading = false;
   int? _queuedPage;
   String? _error;
   String? _refreshError;
@@ -59,22 +61,33 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _searchDebounce?.cancel();
     _searchController.dispose();
     _commentController.dispose();
     super.dispose();
   }
 
-  Future<void> _load({bool silent = false, int? page}) async {
+  Future<void> _load({
+    bool silent = false,
+    bool showListLoading = false,
+    int? page,
+  }) async {
     if (_refreshInFlight) {
       _reloadRequested = true;
       if (page != null) _queuedPage = page;
+      if (showListLoading) {
+        _queuedListLoading = true;
+        if (mounted) setState(() => _listLoading = true);
+      }
       return;
     }
     _refreshInFlight = true;
     final requestedPage = page ?? _queuedPage ?? _page;
     _queuedPage = null;
     final selectedId = _selectedOrder?['id'];
-    if (!silent && mounted) {
+    if (showListLoading && mounted) {
+      setState(() => _listLoading = true);
+    } else if (!silent && mounted) {
       setState(() {
         _loading = true;
         _error = null;
@@ -85,7 +98,7 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
       final query = <String, String>{
         'per_page': '$_pageSize',
         'page': '$requestedPage',
-        'status': _statusFilter,
+        'queue': _queueFilter,
         if (_searchController.text.trim().isNotEmpty)
           'search': _searchController.text.trim(),
       };
@@ -116,6 +129,7 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
         _error = null;
         _refreshError = null;
         _loading = false;
+        _listLoading = _queuedListLoading;
       });
 
       if (selectedId != null &&
@@ -128,6 +142,7 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
+        _listLoading = _queuedListLoading;
         if (silent) {
           _refreshError = error.toString();
         } else {
@@ -139,8 +154,12 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
       if (_reloadRequested && mounted) {
         _reloadRequested = false;
         final nextPage = _queuedPage;
+        final showListLoading = _queuedListLoading;
         _queuedPage = null;
-        unawaited(_load(silent: true, page: nextPage));
+        _queuedListLoading = false;
+        unawaited(
+          _load(silent: true, showListLoading: showListLoading, page: nextPage),
+        );
       }
     }
   }
@@ -190,17 +209,56 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
         payload,
       );
       if (!mounted) return;
+      final updatedOrder = Map<String, dynamic>.from(response['order'] as Map);
+      final assignee = updatedOrder['production_assignee'];
+      final isAssignedToCurrentUser =
+          assignee is Map && assignee['id'] == AuthState().currentUser?.id;
+      final targetQueue = status == 'completed' && isAssignedToCurrentUser
+          ? 'completed'
+          : status == 'in_progress' && _queueFilter == 'completed'
+          ? 'mine'
+          : _queueFilter == 'available' && isAssignedToCurrentUser
+          ? 'mine'
+          : _queueFilter;
+      final queueChanged = targetQueue != _queueFilter;
       setState(() {
-        _selectedOrder = Map<String, dynamic>.from(response['order'] as Map);
+        _selectedOrder = updatedOrder;
         _commentController.clear();
         _saving = false;
+        if (queueChanged) {
+          _queueFilter = targetQueue;
+          _page = 1;
+        }
       });
-      await _load(silent: true);
+      await _load(
+        silent: true,
+        showListLoading: true,
+        page: queueChanged ? 1 : null,
+      );
       _showMessage('${response['message'] ?? 'Suivi mis à jour.'}');
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
       _showMessage('Impossible de mettre à jour le suivi : $error');
+    }
+  }
+
+  Future<void> _archiveOrder(int orderId) async {
+    if (_archivingOrderId != null) return;
+    setState(() => _archivingOrderId = orderId);
+    try {
+      final response = await ApiClient().patch(
+        ApiEndpoints.productionOrderArchive(orderId),
+      );
+      if (!mounted) return;
+      setState(() => _archivingOrderId = null);
+      final nextPage = _orders.length == 1 && _page > 1 ? _page - 1 : _page;
+      await _load(silent: true, showListLoading: true, page: nextPage);
+      _showMessage('${response['message'] ?? 'Travail archivé.'}');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _archivingOrderId = null);
+      _showMessage('Impossible d’archiver le travail : $error');
     }
   }
 
@@ -273,7 +331,7 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
             content: Text('Actualisation impossible : $_refreshError'),
             actions: [
               TextButton(
-                onPressed: () => _load(),
+                onPressed: () => _load(silent: true, showListLoading: true),
                 child: const Text('Réessayer'),
               ),
             ],
@@ -346,7 +404,7 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
               ),
               const SizedBox(width: 6),
               Text(
-                'Actualisation automatique · 30 s',
+                'Actualisation automatique · 10 s',
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -354,7 +412,9 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
               const SizedBox(width: 8),
               IconButton(
                 tooltip: 'Actualiser maintenant',
-                onPressed: _loading ? null : () => _load(),
+                onPressed: _loading
+                    ? null
+                    : () => _load(silent: true, showListLoading: true),
                 icon: const Icon(Icons.refresh),
               ),
             ],
@@ -362,8 +422,8 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
           const SizedBox(height: 14),
           _buildSummary(theme),
           const SizedBox(height: 14),
-          _buildFilters(theme),
-          const SizedBox(height: 12),
+          _buildQueueAndSearch(theme),
+          const SizedBox(height: 8),
           Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -381,12 +441,7 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
 
   Widget _buildSummary(ThemeData theme) {
     final entries = <(String, String, IconData, Color)>[
-      (
-        'new',
-        'Nouvelles commandes',
-        Icons.fiber_new_outlined,
-        theme.colorScheme.primary,
-      ),
+      ('new', 'À traiter', Icons.fiber_new_outlined, theme.colorScheme.primary),
       (
         'in_progress',
         'En fabrication',
@@ -418,7 +473,6 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
                 value: _summary[entries[index].$1] ?? 0,
                 icon: entries[index].$3,
                 color: entries[index].$4,
-                onTap: () => _selectFilter(entries[index].$1),
               ),
             ),
           ],
@@ -427,38 +481,79 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
     );
   }
 
-  Widget _buildFilters(ThemeData theme) {
+  Widget _buildQueueAndSearch(ThemeData theme) {
     return Row(
       children: [
         Expanded(
-          child: Wrap(
-            spacing: 7,
-            runSpacing: 4,
-            children: [
-              for (final filter in _filters)
-                ChoiceChip(
-                  label: Text(filter.$2),
-                  selected: _statusFilter == filter.$1,
-                  onSelected: (_) => _selectFilter(filter.$1),
-                  visualDensity: VisualDensity.compact,
-                ),
-            ],
+          child: Container(
+            height: 42,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.35,
+              ),
+              border: Border(bottom: BorderSide(color: theme.dividerColor)),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: _queues.map((queue) {
+                  final selected = _queueFilter == queue.$1;
+                  return InkWell(
+                    onTap: () => _selectQueue(queue.$1),
+                    child: Container(
+                      height: 42,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            color: selected
+                                ? theme.colorScheme.primary
+                                : Colors.transparent,
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        queue.$2,
+                        style: TextStyle(
+                          color: selected
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.onSurfaceVariant,
+                          fontSize: 12,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
           ),
         ),
+        const SizedBox(width: 12),
         SizedBox(
           width: 250,
           height: 38,
           child: TextField(
             controller: _searchController,
-            onSubmitted: (_) => _load(page: 1),
+            onChanged: _onSearchChanged,
+            onSubmitted: (_) {
+              _searchDebounce?.cancel();
+              _load(silent: true, showListLoading: true, page: 1);
+            },
             decoration: InputDecoration(
               hintText: 'Commande, client ou produit',
               prefixIcon: const Icon(Icons.search, size: 18),
-              suffixIcon: IconButton(
-                tooltip: 'Rechercher',
-                onPressed: () => _load(page: 1),
-                icon: const Icon(Icons.arrow_forward, size: 18),
-              ),
+              suffixIcon: _searchController.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Effacer la recherche',
+                      onPressed: _clearSearch,
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
               isDense: true,
               border: const OutlineInputBorder(),
             ),
@@ -468,13 +563,28 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
     );
   }
 
-  void _selectFilter(String status) {
+  void _onSearchChanged(String _) {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(
+      const Duration(milliseconds: 350),
+      () => _load(silent: true, showListLoading: true, page: 1),
+    );
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    _onSearchChanged('');
+  }
+
+  void _selectQueue(String queue) {
+    if (_queueFilter == queue) return;
     setState(() {
-      _statusFilter = status;
+      _queueFilter = queue;
       _page = 1;
       _selectedOrder = null;
     });
-    _load();
+    _load(silent: true, showListLoading: true, page: 1);
   }
 
   Widget _buildOrderList(ThemeData theme) {
@@ -485,12 +595,12 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
-                    'File de travail',
+                    _queues.firstWhere((queue) => queue.$1 == _queueFilter).$2,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
@@ -505,6 +615,7 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
               ],
             ),
           ),
+          if (_listLoading) const LinearProgressIndicator(minHeight: 2),
           const Divider(height: 1),
           Expanded(
             child: _orders.isEmpty
@@ -519,7 +630,9 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Aucune commande dans cette file.',
+                          _queueFilter == 'available'
+                              ? 'Aucune commande disponible.'
+                              : 'Aucun travail ne vous est attribué.',
                           style: TextStyle(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -534,6 +647,11 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
                       final order = _orders[index];
                       final selected = order['id'] == _selectedOrder?['id'];
                       final customer = order['customer'] as Map?;
+                      final services = (order['services'] as List? ?? const [])
+                          .map((service) => '$service'.trim())
+                          .where((service) => service.isNotEmpty)
+                          .toSet()
+                          .join(' · ');
                       return Material(
                         color: selected
                             ? theme.colorScheme.primaryContainer.withValues(
@@ -570,10 +688,15 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
                                         children: [
                                           Expanded(
                                             child: Text(
-                                              '${order['order_number'] ?? 'Commande'}',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w800,
-                                              ),
+                                              services.isEmpty
+                                                  ? 'Service non renseigné'
+                                                  : services,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.titleSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
                                             ),
                                           ),
                                           _StatusBadge(
@@ -587,11 +710,43 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
                                               theme.colorScheme,
                                             ),
                                           ),
+                                          if (_queueFilter == 'completed' &&
+                                              order['production_status'] ==
+                                                  'completed')
+                                            IconButton(
+                                              tooltip:
+                                                  'Archiver sans supprimer',
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              onPressed:
+                                                  _archivingOrderId ==
+                                                      order['id']
+                                                  ? null
+                                                  : () => _archiveOrder(
+                                                      order['id'] as int,
+                                                    ),
+                                              icon:
+                                                  _archivingOrderId ==
+                                                      order['id']
+                                                  ? const SizedBox(
+                                                      width: 16,
+                                                      height: 16,
+                                                      child:
+                                                          CircularProgressIndicator(
+                                                            strokeWidth: 2,
+                                                          ),
+                                                    )
+                                                  : const Icon(
+                                                      Icons.close,
+                                                      size: 18,
+                                                    ),
+                                            ),
                                         ],
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
-                                        '${customer?['name'] ?? 'Client non renseigné'}',
+                                        'Réf. ${order['order_number'] ?? '—'}'
+                                        ' · ${customer?['name'] ?? 'Client non renseigné'}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -678,7 +833,8 @@ class _ProductionWorkspaceScreenState extends State<ProductionWorkspaceScreen> {
             totalItems: _totalOrders,
             pageSize: _pageSize,
             itemCount: _orders.length,
-            onPageChanged: (page) => _load(page: page),
+            onPageChanged: (page) =>
+                _load(silent: true, showListLoading: true, page: page),
           ),
         ],
       ),
@@ -1079,62 +1235,66 @@ class _SummaryCard extends StatelessWidget {
     required this.value,
     required this.icon,
     required this.color,
-    required this.onTap,
   });
 
   final String label;
   final int value;
   final IconData icon;
   final Color color;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Icon(icon, color: color, size: 21),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      '$value',
-                      style: Theme.of(context).textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w800, height: 1),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+    final theme = Theme.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        border: Border.all(color: theme.dividerColor),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 4,
+            margin: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
-        ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '$value',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.w800,
+                      height: 1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Icon(icon, color: color.withValues(alpha: 0.8), size: 22),
+          ),
+        ],
       ),
     );
   }

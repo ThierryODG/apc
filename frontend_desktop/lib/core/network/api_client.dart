@@ -72,6 +72,48 @@ class ApiClient {
     }
   }
 
+  Future<List<int>> getBytes(String url) async {
+    try {
+      final headers = _headers()..remove('Content-Type');
+      final response = await http
+          .get(Uri.parse(url), headers: headers)
+          .timeout(const Duration(minutes: 3));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        _handleResponse(response);
+      }
+      return response.bodyBytes;
+    } catch (error) {
+      if (error is ApiException) rethrow;
+      throw ApiException('Erreur de téléchargement depuis le serveur : $error');
+    }
+  }
+
+  Future<Map<String, dynamic>> postFile(
+    String url,
+    List<int> bytes,
+    String filename, {
+    Map<String, String> fields = const {},
+  }) async {
+    try {
+      final headers = _headers()..remove('Content-Type');
+      final request = http.MultipartRequest('POST', Uri.parse(url))
+        ..headers.addAll(headers)
+        ..fields.addAll(fields)
+        ..files.add(
+          http.MultipartFile.fromBytes('backup', bytes, filename: filename),
+        );
+      final streamedResponse = await request.send().timeout(
+        const Duration(minutes: 3),
+      );
+      final response = await http.Response.fromStream(streamedResponse)
+          .timeout(const Duration(minutes: 3));
+      return _handleResponse(response);
+    } catch (error) {
+      if (error is ApiException) rethrow;
+      throw ApiException('Erreur d’envoi du fichier au serveur : $error');
+    }
+  }
+
   Future<Map<String, dynamic>> post(
     String url,
     Map<String, dynamic> body,

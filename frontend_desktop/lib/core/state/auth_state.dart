@@ -15,11 +15,13 @@ class AuthState extends ChangeNotifier {
   Company? _company;
   FiscalYear? _activeFiscalYear;
   bool _isAuthenticated = false;
+  bool _settingsUnlocked = false;
 
   User? get currentUser => _currentUser;
   Company? get company => _company;
   FiscalYear? get activeFiscalYear => _activeFiscalYear;
   bool get isAuthenticated => _isAuthenticated;
+  bool get settingsUnlocked => _settingsUnlocked;
 
   bool get isAdmin => _currentUser?.role == 'admin';
   bool get isSecretary => _currentUser?.role == 'secretary' || isAdmin;
@@ -54,6 +56,7 @@ class AuthState extends ChangeNotifier {
           _activeFiscalYear = FiscalYear.fromJson(res['active_fiscal_year']);
         }
         _isAuthenticated = true;
+        _settingsUnlocked = false;
         notifyListeners();
         return true;
       }
@@ -68,7 +71,20 @@ class AuthState extends ChangeNotifier {
     _company = null;
     _activeFiscalYear = null;
     _isAuthenticated = false;
+    _settingsUnlocked = false;
     ApiClient().setToken(null);
+    notifyListeners();
+  }
+
+  void unlockSettings() {
+    if (_settingsUnlocked) return;
+    _settingsUnlocked = true;
+    notifyListeners();
+  }
+
+  void lockSettings() {
+    if (!_settingsUnlocked) return;
+    _settingsUnlocked = false;
     notifyListeners();
   }
 }

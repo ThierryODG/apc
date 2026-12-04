@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\SettingsAccessController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
@@ -21,6 +22,16 @@ Route::get('/health', function () {
 });
 
 Route::prefix('auth')->group(base_path('routes/auth.php'));
+
+Route::get('/settings/access-password/status', [
+    SettingsAccessController::class,
+    'status',
+])->middleware('auth:sanctum');
+
+Route::post('/settings/access-password/verify', [
+    SettingsAccessController::class,
+    'verify',
+])->middleware(['auth:sanctum', 'throttle:6,1']);
 
 // Module Administration & Direction
 Route::prefix('admin')->group(base_path('routes/admin.php'));

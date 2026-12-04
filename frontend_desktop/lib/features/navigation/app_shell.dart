@@ -20,6 +20,7 @@ import '../admin/presentation/fiscal_years_screen.dart';
 import '../admin/presentation/users_screen.dart';
 import '../admin/presentation/catalog_screen.dart';
 import '../admin/presentation/settings_screen.dart';
+import '../admin/presentation/settings_access_gate.dart';
 import '../secretary/presentation/widgets/pos_topbar.dart';
 
 /// Shell principal de l'application.
@@ -33,6 +34,16 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   late String _currentRoute;
+
+  Future<void> _selectRoute(String route) async {
+    if (route == 'admin.settings' &&
+        !await SettingsAccessGate.request(context)) {
+      return;
+    }
+    if (!mounted) return;
+    if (route != 'admin.settings') AuthState().lockSettings();
+    setState(() => _currentRoute = route);
+  }
 
   @override
   void initState() {
@@ -124,8 +135,7 @@ class _AppShellState extends State<AppShell> {
             children: [
               AppSidebar(
                 selectedRoute: _currentRoute,
-                onRouteChanged: (route) =>
-                    setState(() => _currentRoute = route),
+                onRouteChanged: _selectRoute,
               ),
               Expanded(
                 child: Column(
