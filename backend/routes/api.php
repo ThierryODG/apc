@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\SettingsAccessController;
+use App\Http\Controllers\LocalCommunicationReferenceController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
@@ -32,6 +33,15 @@ Route::post('/settings/access-password/verify', [
     SettingsAccessController::class,
     'verify',
 ])->middleware(['auth:sanctum', 'throttle:6,1']);
+
+Route::middleware([
+    'auth:sanctum',
+    'role:admin,secretary,accounting,production',
+    'fiscal.active',
+])->get('/local-communications/references', [
+    LocalCommunicationReferenceController::class,
+    'index',
+]);
 
 // Module Administration & Direction
 Route::prefix('admin')->group(base_path('routes/admin.php'));

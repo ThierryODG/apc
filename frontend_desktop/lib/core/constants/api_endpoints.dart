@@ -92,6 +92,8 @@ class ApiEndpoints {
       '$apiRoot/settings/access-password/status';
   static final String settingsAccessPasswordVerify =
       '$apiRoot/settings/access-password/verify';
+  static final String localCommunicationsReferences =
+      '$apiRoot/local-communications/references';
   static final String adminPaymentMethods = '$apiRoot/admin/payment-methods';
   static final String adminDatabaseBackup = '$apiRoot/admin/database/backup';
   static final String adminDatabaseRestorePreview =

@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/state/auth_state.dart';
+import '../../core/state/app_preferences.dart';
+import '../communications/data/local_communications_service.dart';
 import 'app_sidebar.dart';
 import '../secretary/presentation/secretary_workspace_screen.dart';
 import '../secretary/presentation/orders_screen.dart';
@@ -32,8 +36,9 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late String _currentRoute;
+  final _communications = LocalCommunicationsService.instance;
 
   Future<void> _selectRoute(String route) async {
     if (route == 'admin.settings' &&
@@ -48,8 +53,57 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    AppPreferences.localCommunicationsEnabled.addListener(
+      _configureCommunications,
+    );
     final role = AuthState().currentUser?.role ?? 'secretary';
     _currentRoute = _defaultRouteForRole(role);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    AppPreferences.localCommunicationsEnabled.removeListener(
+      _configureCommunications,
+    );
+    unawaited(_communications.stopAutomaticConnection(resetSession: true));
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      unawaited(_communications.stopAutomaticConnection(resetSession: true));
+    } else if (state == AppLifecycleState.resumed &&
+        AppPreferences.localCommunicationsEnabled.value &&
+        _communications.sessionActivated) {
+      unawaited(_configureCommunications());
+    }
+  }
+
+  Future<void> _configureCommunications() async {
+    final user = AuthState().currentUser;
+    if (user == null) {
+      await _communications.stopAutomaticConnection(resetSession: true);
+      return;
+    }
+    if (!AppPreferences.localCommunicationsEnabled.value) {
+      await _communications.stopAutomaticConnection();
+      return;
+    }
+    if (!_communications.sessionActivated) {
+      return;
+    }
+    try {
+      await _communications.initialize(
+        ChatIdentity(id: user.id, name: user.name, role: user.role),
+      );
+      await _communications.startAutomaticConnection();
+    } on Object catch (error, stackTrace) {
+      debugPrint('Impossible de démarrer la communication locale : $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
   }
 
   String _defaultRouteForRole(String role) {

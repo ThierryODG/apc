@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\FiscalYear;
+use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -62,6 +63,48 @@ class ProductionWorkflowTest extends TestCase
             ->assertJsonPath('summary.waiting', 1)
             ->assertJsonPath('orders.data.0.order_number', $order->order_number)
             ->assertJsonPath('orders.data.0.production_status', 'new');
+    }
+
+    public function test_local_communication_reference_lookup_is_shared_and_excludes_closed_orders(): void
+    {
+        $customer = Customer::create([
+            'code' => 'CHAT-CLIENT-001',
+            'name' => 'Client actif',
+        ]);
+        $inactiveCustomer = Customer::create([
+            'code' => 'CHAT-CLIENT-002',
+            'name' => 'Client inactif',
+            'is_active' => false,
+        ]);
+        $activeOrder = $this->createOrder('CHAT-ACTIVE-001');
+        $activeOrder->update(['customer_id' => $customer->id]);
+        $completedOrder = $this->createOrder('CHAT-COMPLETED-001');
+        $completedOrder->update(['production_status' => 'completed']);
+        $draftOrder = $this->createOrder('CHAT-DRAFT-001', 'draft');
+        $draftOrder->update(['customer_id' => $inactiveCustomer->id]);
+
+        $accountingUser = User::create([
+            'name' => 'Comptable',
+            'email' => 'chat-accounting@example.com',
+            'password' => Hash::make('test-password'),
+            'role' => 'accounting',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($accountingUser)
+            ->getJson('/api/local-communications/references?type=orders')
+            ->assertOk()
+            ->assertJsonCount(1, 'references.data')
+            ->assertJsonPath('references.data.0.id', $activeOrder->id)
+            ->assertJsonPath('references.data.0.label', 'CHAT-ACTIVE-001')
+            ->assertJsonPath('references.data.0.details.Client', 'Client actif');
+
+        $this->actingAs($this->productionUser)
+            ->getJson('/api/local-communications/references?type=customers')
+            ->assertOk()
+            ->assertJsonCount(1, 'references.data')
+            ->assertJsonPath('references.data.0.id', $customer->id)
+            ->assertJsonPath('references.data.0.label', 'Client actif');
     }
 
     public function test_production_user_can_claim_pause_comment_and_complete_an_order(): void

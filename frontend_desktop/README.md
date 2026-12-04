@@ -35,22 +35,34 @@ ou supprimé par l'administrateur.
 ## Communication locale
 
 L'icône **Communication locale** ouvre une messagerie indépendante du backend :
-conversations privées, groupes, messages texte, accusés de lecture et suppression
-des messages envoyés. Les messages et les conversations sont conservés dans le
-dossier local de données de l'application sur chaque poste ; le poste relais garde
-également une copie pour synchroniser les participants. Si le relais est temporairement
-indisponible, les messages restent en attente sur le poste émetteur et sont transmis
-au retour du relais.
+conversations privées et de groupe, accusés de lecture, messages vocaux de cinq minutes
+maximum, références de commande/client sélectionnées parmi les fiches existantes et
+badge de nouveaux messages. Les messages,
+conversations et fichiers vocaux sont conservés dans les données locales de chaque
+poste ; le relais synchronise les copies sur le réseau du bureau. Les messages en
+attente sont transmis au retour du relais.
 
-Un poste du bureau doit activer **le relais local**. Les autres postes saisissent
-l'adresse IPv4 privée affichée sur ce poste et le code de connexion. Le relais utilise
-le port TCP `45733` ; le pare-feu Windows doit autoriser l'application sur le réseau
-privé. Le relais et les échanges sont limités au réseau local privé. Le contenu n'est
-pas chiffré sur le Wi-Fi : utiliser uniquement un réseau de confiance et garder le
-code de connexion confidentiel. Le fichier local n'est pas chiffré sur disque ; il
-reste dans le dossier utilisateur Windows. Les appels, les messages vocaux et les
-pièces jointes ne font pas partie de cette première version. Le relais doit être relancé après
-fermeture de l'application ou redémarrage du poste.
+La connexion au réseau local démarre à la première ouverture de l'icône de
+communication pendant la session : l'application recherche d'abord un relais déjà
+présent sur le Wi-Fi et n'en crée un que si elle n'en trouve aucun. Un nouveau poste
+demande une seule autorisation à
+l'utilisateur du relais ; aucune adresse IP ni aucun code n'est à saisir pour l'usage
+normal. Les réglages de communication, l'arrêt du relais et la connexion manuelle de
+dépannage sont dans le volet Paramètres de la messagerie. La fonction complète peut
+être activée ou désactivée dans **Paramètres > Outils**. La fermeture de la session
+arrête les connexions réseau ; les copies locales restent disponibles sur chaque poste.
+
+La découverte vérifie d'abord jusqu'à 1024 adresses IPv4 privées des sous-réseaux locaux,
+uniquement sur le port TCP `45733` et en validant l'identifiant de relais APC ; le
+broadcast UDP `45734` reste disponible en complément. Le pare-feu Windows doit autoriser
+l'application sur le réseau privé. Le marqueur identifie le service APC, mais n'est pas
+une signature cryptographique ; l'autorisation sur le poste relais reste nécessaire.
+Les échanges Wi-Fi et les fichiers locaux ne sont pas chiffrés. Utiliser uniquement le
+Wi-Fi privé du bureau.
+
+La sélection des références de commandes et de clients lit les données du backend via
+`/api/local-communications/references` ; cette route doit être déployée sur le serveur
+configuré. Les messages et fichiers vocaux restent stockés localement.
 
 ## File de production
 

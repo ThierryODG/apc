@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class AppPreferences {
   static const _themeKey = 'app_theme_mode';
   static const _calculatorKey = 'calculator_enabled';
+  static const _localCommunicationsKey = 'local_communications_enabled';
   static const _printerUrlKey = 'receipt_printer_url';
   static const _paperSizeKey = 'receipt_paper_size';
   static const _copiesKey = 'receipt_copies';
@@ -21,6 +22,9 @@ class AppPreferences {
     ThemeMode.light,
   );
   static final ValueNotifier<bool> calculatorEnabled = ValueNotifier(true);
+  static final ValueNotifier<bool> localCommunicationsEnabled = ValueNotifier(
+    true,
+  );
   static final ValueNotifier<PrintPreferences?> printSettings = ValueNotifier(
     null,
   );
@@ -31,6 +35,8 @@ class AppPreferences {
         ? ThemeMode.dark
         : ThemeMode.light;
     calculatorEnabled.value = preferences.getBool(_calculatorKey) ?? true;
+    localCommunicationsEnabled.value =
+        preferences.getBool(_localCommunicationsKey) ?? true;
   }
 
   static Future<void> setThemeMode(ThemeMode mode) async {
@@ -46,6 +52,12 @@ class AppPreferences {
     final preferences = await SharedPreferences.getInstance();
     await preferences.setBool(_calculatorKey, enabled);
     calculatorEnabled.value = enabled;
+  }
+
+  static Future<void> setLocalCommunicationsEnabled(bool enabled) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool(_localCommunicationsKey, enabled);
+    localCommunicationsEnabled.value = enabled;
   }
 
   static Future<List<RememberedLoginProfile>> loadRememberedProfiles() async {
@@ -86,7 +98,9 @@ class AppPreferences {
     final preferences = await SharedPreferences.getInstance();
     final existing = await loadRememberedProfiles();
     final profile = RememberedLoginProfile(
-      name: name.trim().isEmpty ? normalizedEmail.split('@').first : name.trim(),
+      name: name.trim().isEmpty
+          ? normalizedEmail.split('@').first
+          : name.trim(),
       email: normalizedEmail,
     );
     final profiles = _uniqueProfiles([
@@ -109,9 +123,7 @@ class AppPreferences {
   ) async {
     final preferences = await SharedPreferences.getInstance();
     final profiles = (await loadRememberedProfiles())
-        .where(
-          (profile) => profile.email.toLowerCase() != email.toLowerCase(),
-        )
+        .where((profile) => profile.email.toLowerCase() != email.toLowerCase())
         .toList();
     if (profiles.isEmpty) {
       await preferences.remove(_rememberedProfilesKey);

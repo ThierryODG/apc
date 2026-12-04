@@ -36,34 +36,50 @@ void main() {
     expect(AppPreferences.calculatorEnabled.value, isFalse);
   });
 
-  test('remembered profiles keep only the three most recent profiles', () async {
+  test('local communications preference is saved and reloaded', () async {
     SharedPreferences.setMockInitialValues({});
+    AppPreferences.localCommunicationsEnabled.value = true;
 
-    await AppPreferences.rememberProfile('one@example.com', 'One');
-    await AppPreferences.rememberProfile('two@example.com', 'Two');
-    await AppPreferences.rememberProfile('three@example.com', 'Three');
-    final profiles = await AppPreferences.rememberProfile(
-      'four@example.com',
-      'Four',
-    );
+    await AppPreferences.setLocalCommunicationsEnabled(false);
+    expect(AppPreferences.localCommunicationsEnabled.value, isFalse);
 
-    expect(
-      profiles.map((profile) => profile.email).toList(),
-      ['four@example.com', 'three@example.com', 'two@example.com'],
-    );
-    expect(
-      profiles.map((profile) => profile.name).toList(),
-      ['Four', 'Three', 'Two'],
-    );
-
-    final remaining = await AppPreferences.removeRememberedProfile(
-      'three@example.com',
-    );
-    expect(
-      remaining.map((profile) => profile.email).toList(),
-      ['four@example.com', 'two@example.com'],
-    );
+    await AppPreferences.load();
+    expect(AppPreferences.localCommunicationsEnabled.value, isFalse);
   });
+
+  test(
+    'remembered profiles keep only the three most recent profiles',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+
+      await AppPreferences.rememberProfile('one@example.com', 'One');
+      await AppPreferences.rememberProfile('two@example.com', 'Two');
+      await AppPreferences.rememberProfile('three@example.com', 'Three');
+      final profiles = await AppPreferences.rememberProfile(
+        'four@example.com',
+        'Four',
+      );
+
+      expect(profiles.map((profile) => profile.email).toList(), [
+        'four@example.com',
+        'three@example.com',
+        'two@example.com',
+      ]);
+      expect(profiles.map((profile) => profile.name).toList(), [
+        'Four',
+        'Three',
+        'Two',
+      ]);
+
+      final remaining = await AppPreferences.removeRememberedProfile(
+        'three@example.com',
+      );
+      expect(remaining.map((profile) => profile.email).toList(), [
+        'four@example.com',
+        'two@example.com',
+      ]);
+    },
+  );
 
   test('legacy remembered emails become profile labels', () async {
     SharedPreferences.setMockInitialValues({

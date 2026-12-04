@@ -36,6 +36,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _printerError;
   ThemeMode _themeMode = ThemeMode.light;
   bool _calculatorEnabled = true;
+  bool _localCommunicationsEnabled = true;
   String _selectedCategory = 'appearance';
   final _transferNameController = TextEditingController(text: 'Poste APC');
   String? _transferDirectory;
@@ -94,6 +95,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _autoPrint = preferences.autoPrint;
       _themeMode = AppPreferences.themeMode.value;
       _calculatorEnabled = AppPreferences.calculatorEnabled.value;
+      _localCommunicationsEnabled =
+          AppPreferences.localCommunicationsEnabled.value;
       _receiverEnabled = transfers.receiverEnabled;
       _transferDirectory = transfers.receiverDirectory;
       _transferNameController.text = transfers.deviceName;
@@ -148,6 +151,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) setState(() => _calculatorEnabled = enabled);
     } catch (error) {
       if (mounted) _showMessage('Impossible d’enregistrer le réglage : $error');
+    }
+  }
+
+  Future<void> _setLocalCommunicationsEnabled(bool enabled) async {
+    try {
+      await AppPreferences.setLocalCommunicationsEnabled(enabled);
+      if (mounted) setState(() => _localCommunicationsEnabled = enabled);
+    } catch (error) {
+      if (mounted) {
+        _showMessage('Impossible d’enregistrer le réglage : $error');
+      }
     }
   }
 
@@ -525,16 +539,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     child: Platform.isWindows
                                         ? Material(
                                             color: theme.colorScheme.surface,
-                                            child: SwitchListTile(
-                                              contentPadding: EdgeInsets.zero,
-                                              title: const Text(
-                                                'Afficher le bouton Calculatrice',
-                                              ),
-                                              subtitle: const Text(
-                                                'Ouvre la calculatrice Windows depuis la barre d’outils.',
-                                              ),
-                                              value: _calculatorEnabled,
-                                              onChanged: _setCalculatorEnabled,
+                                            child: Column(
+                                              children: [
+                                                SwitchListTile(
+                                                  contentPadding:
+                                                      EdgeInsets.zero,
+                                                  title: const Text(
+                                                    'Afficher le bouton Calculatrice',
+                                                  ),
+                                                  subtitle: const Text(
+                                                    'Ouvre la calculatrice Windows depuis la barre d’outils.',
+                                                  ),
+                                                  value: _calculatorEnabled,
+                                                  onChanged:
+                                                      _setCalculatorEnabled,
+                                                ),
+                                                const Divider(height: 1),
+                                                SwitchListTile(
+                                                  contentPadding:
+                                                      EdgeInsets.zero,
+                                                  title: const Text(
+                                                    'Activer la communication locale',
+                                                  ),
+                                                  subtitle: const Text(
+                                                    'Affiche le bouton de conversation et connecte ce poste au réseau local.',
+                                                  ),
+                                                  value:
+                                                      _localCommunicationsEnabled,
+                                                  onChanged:
+                                                      _setLocalCommunicationsEnabled,
+                                                ),
+                                              ],
                                             ),
                                           )
                                         : const Text(
